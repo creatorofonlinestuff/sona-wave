@@ -1,0 +1,149 @@
+import { useEffect, useRef, useState } from 'react';
+import { PitchReading, detectPitch, freqToNote } from '../lib/pitch';
+import { Icon } from './Icon';
+import { Theme } from './ui';
+import { Waterfall } from './Visualizers';
+
+type MicReading = PitchReading & { freq: number };
+
+export function MicPanel({ className, theme }: { className?: string; theme: Theme }) {
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState<MicReading | null>(null);
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const ctxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef(0);
+
+  const stop = () => {
+    cancelAnimationFrame(rafRef.current);
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (ctxRef.current) {
+      void ctxRef.current.close();
+      ctxRef.current = null;
+    }
+    setAnalyser(null);
+    setListening(false);
+    setReading(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      if (ctxRef.current) void ctxRef.current.close();
+    };
+  }, []);
+
+  const start = async () => {
+    setError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setError('Microphone input is not available in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      streamRef.current = stream;
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) throw new Error('Web Audio is not available in this browser.');
+      const ctx = new Ctor();
+      ctxRef.current = ctx;
+      await ctx.resume();
+      const source = ctx.createMediaStreamSource(stream);
+      const node = ctx.createAnalyser();
+      node.fftSize = 4096;
+      node.smoothingTimeConstant = 0.72;
+      source.connect(node);
+      setAnalyser(node);
+      setListening(true);
+
+      const buffer = new Float32Array(node.fftSize);
+      let frame = 0;
+      const tick = () => {
+        node.getFloatTimeDomainData(buffer);
+        frame += 1;
+        if (frame % 8 === 0) {
+          const freq = detectPitch(buffer, ctx.sampleRate);
+          const note = freqToNote(freq);
+          setReading(freq && note ? { ...note, freq } : null);
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Microphone permission was denied.');
+      stop();
+    }
+  };
+
+  const cents = Math.max(-50, Math.min(50, reading?.cents ?? 0));
+  const needle = 50 + cents;
+  const target = reading ? 440 * Math.pow(2, (reading.midi - 69) / 12) : null;
+  const inTune = reading !== null && Math.abs(reading.cents) < 5;
+
+  return (
+    <section className={`card ${className ?? ''}`} aria-labelledby="mic-title">
+      <div className="card-head">
+        <div>
+          <span className="eyebrow">Live input lab</span>
+          <h2 className="card-title" id="mic-title">
+            Mic Tuner &amp; Spectrogram
+          </h2>
+          <p className="card-sub">Hum, sing or play — pitch, cents and overtones in real time.</p>
+        </div>
+        <div className="head-actions">
+          <button
+            type="button"
+            className={`btn btn-sm ${listening ? 'btn-soft' : 'btn-primary'}`}
+            onClick={listening ? stop : () => void start()}
+            aria-pressed={listening}
+          >
+            <Icon name={listening ? 'micOff' : 'mic'} size={13} />
+            {listening ? 'Stop input' : 'Enable mic'}
+          </button>
+        </div>
+      </div>
+
+      <div className="tuner">
+        <div className="tuner-note" aria-live="polite">
+          <strong>{reading ? `${reading.name}${reading.octave}` : '–'}</strong>
+          <span>{reading ? (inTune ? 'in tune' : reading.cents > 0 ? 'sharp' : 'flat') : listening ? 'listening…' : 'idle'}</span>
+        </div>
+        <div className="tuner-scale" aria-hidden="true">
+          <span className="tuner-needle" style={{ left: `${needle}%` }} />
+        </div>
+        <div className="tuner-labels" aria-hidden="true">
+          <span>−50¢</span>
+          <span>0</span>
+          <span>+50¢</span>
+        </div>
+        <div className="tuner-readout">
+          <span>{reading ? `${reading.freq.toFixed(1)} Hz` : '– Hz'}</span>
+          <span>
+            {reading ? `${reading.cents > 0 ? '+' : ''}${reading.cents.toFixed(0)}¢` : '–¢'}
+          </span>
+          <span>{target ? `target ${target.toFixed(1)} Hz` : 'target –'}</span>
+        </div>
+      </div>
+
+      <div style={{ marginTop: 10 }}>
+        <Waterfall analyser={analyser} theme={theme} />
+      </div>
+
+      {error ? (
+        <p className="hint" style={{ marginTop: 8, color: 'var(--meter-hot)' }}>
+          {error}
+        </p>
+      ) : (
+        <p className="hint" style={{ marginTop: 8 }}>
+          Audio never leaves your device. Autocorrelation pitch detection runs locally on the audio graph.
+        </p>
+      )}
+    </section>
+  );
+}

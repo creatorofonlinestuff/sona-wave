@@ -1,0 +1,170 @@
+import {
+  Chord,
+  NOTE_NAMES,
+  RAGAS,
+  TuningSystem,
+  WESTERN_MODES,
+  getScale,
+  noteName,
+  shrutiTelemetry,
+} from '../lib/harmony';
+import { Icon } from './Icon';
+import { Segmented } from './ui';
+import { TensionArc } from './Visualizers';
+
+export function HarmonyPanel({
+  className,
+  rootMidi,
+  onRootChange,
+  scaleId,
+  onScaleChange,
+  tuning,
+  onTuningChange,
+  progression,
+  onRegenerate,
+  onAuditionChord,
+  onAuditionProgression,
+  selectedIndex,
+  onSelectChord,
+  detailed,
+}: {
+  className?: string;
+  rootMidi: number;
+  onRootChange: (midi: number) => void;
+  scaleId: string;
+  onScaleChange: (id: string) => void;
+  tuning: TuningSystem;
+  onTuningChange: (tuning: TuningSystem) => void;
+  progression: Chord[];
+  onRegenerate: () => void;
+  onAuditionChord: (chord: Chord) => void;
+  onAuditionProgression: () => void;
+  selectedIndex: number;
+  onSelectChord: (index: number) => void;
+  detailed: boolean;
+}) {
+  const scale = getScale(scaleId);
+  const selected = progression[selectedIndex] ?? progression[0];
+  const telemetry = shrutiTelemetry(scale, tuning);
+
+  return (
+    <section className={`card ${className ?? ''}`} aria-labelledby="harmony-title">
+      <div className="card-head">
+        <div>
+          <span className="eyebrow">Harmony · Raga · Modes</span>
+          <h2 className="card-title" id="harmony-title">
+            Scale &amp; Progression Studio
+          </h2>
+          <p className="card-sub">{scale.mood}. Voice-led chords with tension mapping.</p>
+        </div>
+        <div className="head-actions">
+          <button type="button" className="icon-btn" onClick={onRegenerate} aria-label="Regenerate progression" title="Regenerate progression">
+            <Icon name="refresh" />
+          </button>
+          <button type="button" className="btn btn-soft btn-sm" onClick={onAuditionProgression}>
+            <Icon name="play" size={12} />
+            Loop
+          </button>
+        </div>
+      </div>
+
+      <div className="inline-fields">
+        <label className="field">
+          <span className="field-label">Tonic</span>
+          <select value={rootMidi} onChange={(event) => onRootChange(Number(event.target.value))} aria-label="Tonic note">
+            {NOTE_NAMES.map((name, index) => (
+              <option key={name} value={60 + index}>
+                {name} · {index === 0 ? 'Sa' : name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field" style={{ flex: 2 }}>
+          <span className="field-label">Scale / Raga</span>
+          <select value={scaleId} onChange={(event) => onScaleChange(event.target.value)} aria-label="Scale or raga">
+            <optgroup label="Western modes">
+              {WESTERN_MODES.map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {mode.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Indian ragas">
+              {RAGAS.map((raga) => (
+                <option key={raga.id} value={raga.id}>
+                  {raga.name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </label>
+        <div className="field">
+          <span className="field-label">Tuning</span>
+          <Segmented
+            ariaLabel="Tuning system"
+            value={tuning}
+            onChange={(value) => onTuningChange(value as TuningSystem)}
+            options={[
+              { value: '12-TET', label: '12-TET' },
+              { value: 'just', label: 'Just / Shruti' },
+            ]}
+          />
+        </div>
+      </div>
+
+      <div className="divider" />
+
+      <div className="chord-strip" role="list" aria-label="Chord progression">
+        {progression.map((chord, index) => (
+          <button
+            key={`${chord.name}-${index}`}
+            type="button"
+            role="listitem"
+            className={`chord-chip${index === selectedIndex ? ' is-selected' : ''}`}
+            aria-pressed={index === selectedIndex}
+            onClick={() => onSelectChord(index)}
+            onDoubleClick={() => onAuditionChord(chord)}
+            title={`${chord.notes.map(noteName).join(' · ')} · tension ${(chord.tension * 100).toFixed(0)}%`}
+          >
+            <strong>{chord.name}</strong>
+            <span>{chord.roman}</span>
+          </button>
+        ))}
+      </div>
+
+      {selected ? (
+        <div className="btn-row" style={{ marginTop: 10 }}>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+            {selected.notes.map(noteName).join(' · ')}
+          </span>
+          <span style={{ flex: 1 }} />
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAuditionChord(selected)}>
+            <Icon name="volume" size={12} />
+            Audition
+          </button>
+        </div>
+      ) : null}
+
+      <div style={{ marginTop: 12 }}>
+        <TensionArc chords={progression} tension={progression.map((chord) => chord.tension)} />
+      </div>
+
+      {detailed ? (
+        <>
+          <hr className="divider divider--dashed" />
+          <p className="section-label">
+            <Icon name="layers" size={12} />
+            Shruti / interval telemetry · {tuning}
+          </p>
+          <div className="tag-row">
+            {telemetry.map((reading) => (
+              <span className="tag" key={reading.degree} title={`${reading.semitones} semitones`}>
+                {reading.degree} {reading.ratio} · {reading.cents}¢
+              </span>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}

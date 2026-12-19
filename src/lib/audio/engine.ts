@@ -1,0 +1,519 @@
+export type WaveName = 'sine' | 'triangle' | 'sawtooth' | 'square' | 'custom';
+export type FilterKind = 'lowpass' | 'highpass';
+export type VoicePreset = 'synth' | 'pad' | 'bass' | 'lead' | 'chord';
+export type DrumKind = 'kick' | 'snare' | 'hat' | 'tabla';
+
+export interface SynthParams {
+  waveA: WaveName;
+  waveB: WaveName;
+  detune: number;
+  mix: number;
+  attack: number;
+  decay: number;
+  sustain: number;
+  release: number;
+  cutoff: number;
+  resonance: number;
+  filterType: FilterKind;
+  chorus: number;
+  reverb: number;
+  harmonics: number[];
+}
+
+export interface MasterParams {
+  eqLow: number;
+  eqMid: number;
+  eqHigh: number;
+  compThreshold: number;
+  compRatio: number;
+  width: number;
+  drive: number;
+  limiterCeiling: number;
+  bypass: boolean;
+}
+
+export const DEFAULT_HARMONICS = [
+  1, 0.52, 0.3, 0.22, 0.15, 0.12, 0.08, 0.07, 0.05, 0.05, 0.03, 0.03, 0.02, 0.02, 0.015, 0.01,
+];
+
+export const DEFAULT_SYNTH_PARAMS: SynthParams = {
+  waveA: 'sawtooth',
+  waveB: 'triangle',
+  detune: 8,
+  mix: 0.42,
+  attack: 0.01,
+  decay: 0.22,
+  sustain: 0.62,
+  release: 0.32,
+  cutoff: 2600,
+  resonance: 1.4,
+  filterType: 'lowpass',
+  chorus: 0.24,
+  reverb: 0.28,
+  harmonics: DEFAULT_HARMONICS,
+};
+
+export const DEFAULT_MASTER_PARAMS: MasterParams = {
+  eqLow: 1.5,
+  eqMid: -0.5,
+  eqHigh: 1.2,
+  compThreshold: -18,
+  compRatio: 2.5,
+  width: 0.35,
+  drive: 0.18,
+  limiterCeiling: -1,
+  bypass: false,
+};
+
+const PRESET_OVERRIDES: Record<VoicePreset, Partial<SynthParams>> = {
+  synth: {},
+  pad: { waveA: 'triangle', waveB: 'sine', attack: 0.16, release: 0.9, cutoff: 1500, sustain: 0.78 },
+  bass: { waveA: 'square', waveB: 'sine', attack: 0.004, decay: 0.16, sustain: 0.45, release: 0.14, cutoff: 520 },
+  lead: { waveA: 'sawtooth', waveB: 'triangle', attack: 0.008, decay: 0.18, sustain: 0.6, release: 0.26, cutoff: 3200 },
+  chord: { waveA: 'triangle', waveB: 'sawtooth', attack: 0.03, release: 0.5, cutoff: 1900, sustain: 0.6 },
+};
+
+interface Voice {
+  oscA: OscillatorNode;
+  oscB: OscillatorNode;
+  gain: GainNode;
+  filter: BiquadFilterNode;
+  release: number;
+}
+
+type AudioContextCtor = typeof AudioContext;
+
+function getAudioContextCtor(): AudioContextCtor | null {
+  if (typeof window === 'undefined') return null;
+  const candidate =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
+  return candidate ?? null;
+}
+
+function saturationCurve(drive: number): Float32Array {
+  const size = 1024;
+  const curve = new Float32Array(size);
+  const k = 1 + drive * 5;
+  const norm = Math.tanh(k);
+  for (let i = 0; i < size; i++) {
+    const x = (i / (size - 1)) * 2 - 1;
+    curve[i] = Math.tanh(x * k) / norm;
+  }
+  return curve;
+}
+
+function identityCurve(): Float32Array {
+  const size = 1024;
+  const curve = new Float32Array(size);
+  for (let i = 0; i < size; i++) curve[i] = (i / (size - 1)) * 2 - 1;
+  return curve;
+}
+
+export class SonaEngine {
+  private ctx: AudioContext | null = null;
+
+  private params: SynthParams = { ...DEFAULT_SYNTH_PARAMS };
+  private masterParams: MasterParams = { ...DEFAULT_MASTER_PARAMS };
+
+  private voiceBus: GainNode | null = null;
+  private mixBus: GainNode | null = null;
+  private drumBus: GainNode | null = null;
+  private chorusDelay: DelayNode | null = null;
+  private chorusDry: GainNode | null = null;
+  private chorusWet: GainNode | null = null;
+  private reverbReturn: GainNode | null = null;
+  private eqLow: BiquadFilterNode | null = null;
+  private eqMid: BiquadFilterNode | null = null;
+  private eqHigh: BiquadFilterNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private shaper: WaveShaperNode | null = null;
+  private haas: DelayNode | null = null;
+  private widthWet: GainNode | null = null;
+  private widthPan: StereoPannerNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
+  private masterGain: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private analyserL: AnalyserNode | null = null;
+  private analyserR: AnalyserNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private waveCache = new Map<string, PeriodicWave>();
+  private voices = new Map<number, Voice>();
+
+  isReady(): boolean {
+    return this.ctx !== null;
+  }
+
+  getState(): 'idle' | 'running' | 'suspended' | 'closed' {
+    if (!this.ctx) return 'idle';
+    return this.ctx.state;
+  }
+
+  getSampleRate(): number {
+    return this.ctx?.sampleRate ?? 48000;
+  }
+
+  async ensure(): Promise<AudioContext | null> {
+    const Ctor = getAudioContextCtor();
+    if (!Ctor) return null;
+    if (!this.ctx) {
+      this.ctx = new Ctor();
+      this.buildGraph();
+    }
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        return this.ctx;
+      }
+    }
+    return this.ctx;
+  }
+
+  private buildGraph(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    this.voiceBus = ctx.createGain();
+    this.mixBus = ctx.createGain();
+    this.drumBus = ctx.createGain();
+    this.drumBus.gain.value = 0.9;
+
+    this.chorusDelay = ctx.createDelay(0.06);
+    this.chorusDelay.delayTime.value = 0.026;
+    this.chorusDry = ctx.createGain();
+    this.chorusWet = ctx.createGain();
+
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.6;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.0032;
+    lfo.connect(lfoGain).connect(this.chorusDelay.delayTime);
+    lfo.start();
+
+    this.voiceBus.connect(this.chorusDry).connect(this.mixBus);
+    this.voiceBus.connect(this.chorusDelay).connect(this.chorusWet).connect(this.mixBus);
+    this.drumBus.connect(this.mixBus);
+
+    const convolver = ctx.createConvolver();
+    convolver.buffer = this.createImpulse(ctx, 2.4, 2.8);
+    const reverbSend = ctx.createGain();
+    reverbSend.gain.value = 0.9;
+    this.reverbReturn = ctx.createGain();
+    this.mixBus.connect(reverbSend).connect(convolver).connect(this.reverbReturn);
+
+    const masterInput = ctx.createGain();
+    this.mixBus.connect(masterInput);
+    this.reverbReturn.connect(masterInput);
+
+    this.eqLow = ctx.createBiquadFilter();
+    this.eqLow.type = 'lowshelf';
+    this.eqLow.frequency.value = 140;
+    this.eqMid = ctx.createBiquadFilter();
+    this.eqMid.type = 'peaking';
+    this.eqMid.frequency.value = 1100;
+    this.eqMid.Q.value = 0.9;
+    this.eqHigh = ctx.createBiquadFilter();
+    this.eqHigh.type = 'highshelf';
+    this.eqHigh.frequency.value = 6400;
+
+    this.compressor = ctx.createDynamicsCompressor();
+    this.compressor.knee.value = 12;
+    this.compressor.attack.value = 0.008;
+    this.compressor.release.value = 0.18;
+
+    this.shaper = ctx.createWaveShaper();
+    this.shaper.oversample = '2x';
+
+    this.limiter = ctx.createDynamicsCompressor();
+    this.limiter.knee.value = 0;
+    this.limiter.attack.value = 0.002;
+    this.limiter.release.value = 0.08;
+
+    this.haas = ctx.createDelay(0.05);
+    this.widthWet = ctx.createGain();
+    this.widthPan = ctx.createStereoPanner();
+
+    this.masterGain = ctx.createGain();
+    this.masterGain.gain.value = 0.72;
+
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 2048;
+    this.analyser.smoothingTimeConstant = 0.78;
+
+    const meterSplit = ctx.createChannelSplitter(2);
+    this.analyserL = ctx.createAnalyser();
+    this.analyserR = ctx.createAnalyser();
+    this.analyserL.fftSize = 1024;
+    this.analyserR.fftSize = 1024;
+
+    masterInput
+      .connect(this.eqLow)
+      .connect(this.eqMid)
+      .connect(this.eqHigh)
+      .connect(this.compressor)
+      .connect(this.shaper);
+    this.shaper.connect(this.limiter);
+    this.shaper.connect(this.haas).connect(this.widthWet).connect(this.widthPan).connect(this.limiter);
+    this.limiter.connect(this.masterGain);
+    this.masterGain.connect(this.analyser).connect(ctx.destination);
+    this.masterGain.connect(meterSplit);
+    meterSplit.connect(this.analyserL, 0);
+    meterSplit.connect(this.analyserR, 1);
+
+    this.noiseBuffer = this.createNoise(ctx);
+    this.applySynthGains(0);
+    this.applyMasterParams();
+  }
+
+  private createNoise(ctx: AudioContext): AudioBuffer {
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    return buffer;
+  }
+
+  private createImpulse(ctx: AudioContext, seconds: number, decay: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = buffer.getChannelData(channel);
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const early = i < ctx.sampleRate * 0.08 ? (Math.random() > 0.985 ? 1 : 0) : 0;
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, decay) * 0.6 + early * 0.4;
+      }
+    }
+    return buffer;
+  }
+
+  setSynthParams(next: SynthParams): void {
+    this.params = { ...next };
+    this.applySynthGains(0.02);
+  }
+
+  getSynthParams(): SynthParams {
+    return { ...this.params, harmonics: [...this.params.harmonics] };
+  }
+
+  private applySynthGains(ramp: number): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.chorusWet?.gain.setTargetAtTime(this.params.chorus * 0.8, t, Math.max(0.01, ramp));
+    this.chorusDry?.gain.setTargetAtTime(1 - this.params.chorus * 0.45, t, Math.max(0.01, ramp));
+    this.reverbReturn?.gain.setTargetAtTime(this.params.reverb * 0.55, t, Math.max(0.01, ramp));
+  }
+
+  setMasterParams(next: MasterParams): void {
+    this.masterParams = { ...next };
+    this.applyMasterParams();
+  }
+
+  getMasterParams(): MasterParams {
+    return { ...this.masterParams };
+  }
+
+  private applyMasterParams(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const p = this.masterParams;
+    const bypass = p.bypass;
+    this.eqLow?.gain.setTargetAtTime(bypass ? 0 : p.eqLow, t, 0.02);
+    this.eqMid?.gain.setTargetAtTime(bypass ? 0 : p.eqMid, t, 0.02);
+    this.eqHigh?.gain.setTargetAtTime(bypass ? 0 : p.eqHigh, t, 0.02);
+    this.compressor?.threshold.setTargetAtTime(bypass ? 0 : p.compThreshold, t, 0.02);
+    this.compressor?.ratio.setTargetAtTime(bypass ? 1 : p.compRatio, t, 0.02);
+    this.haas?.delayTime.setTargetAtTime(bypass ? 0 : p.width * 0.018, t, 0.02);
+    this.widthWet?.gain.setTargetAtTime(bypass ? 0 : 0.38, t, 0.02);
+    this.widthPan?.pan.setTargetAtTime(bypass ? 0 : p.width * 0.8, t, 0.02);
+    if (this.shaper) this.shaper.curve = bypass ? identityCurve() : saturationCurve(p.drive);
+    this.limiter?.threshold.setTargetAtTime(bypass ? 0 : p.limiterCeiling, t, 0.02);
+    this.limiter?.ratio.setTargetAtTime(bypass ? 1 : 20, t, 0.02);
+  }
+
+  getCompressorReduction(): number {
+    return this.compressor?.reduction ?? 0;
+  }
+
+  getAnalyser(): AnalyserNode | null {
+    return this.analyser;
+  }
+
+  getStereoAnalysers(): [AnalyserNode | null, AnalyserNode | null] {
+    return [this.analyserL, this.analyserR];
+  }
+
+  private periodicWaveFor(ctx: AudioContext, harmonics: number[]): PeriodicWave {
+    const key = harmonics.map((value) => value.toFixed(3)).join(',');
+    const cached = this.waveCache.get(key);
+    if (cached) return cached;
+    const real = new Float32Array(harmonics.length + 1);
+    const imag = new Float32Array(harmonics.length + 1);
+    const energy = harmonics.reduce((sum, value) => sum + Math.abs(value), 0);
+    harmonics.forEach((value, index) => {
+      imag[index + 1] = energy < 0.01 ? (index === 0 ? 1 : 0) : value;
+    });
+    const wave = ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+    this.waveCache.set(key, wave);
+    return wave;
+  }
+
+  noteOn(midi: number, velocity = 0.8, preset: VoicePreset = 'synth'): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.voiceBus) return;
+    if (this.voices.has(midi)) this.noteOff(midi, 0.02);
+
+    const base = { ...this.params, ...PRESET_OVERRIDES[preset] };
+    const now = ctx.currentTime;
+    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    if (base.waveA === 'custom') oscA.setPeriodicWave(this.periodicWaveFor(ctx, base.harmonics));
+    else oscA.type = base.waveA;
+    if (base.waveB === 'custom') oscB.setPeriodicWave(this.periodicWaveFor(ctx, base.harmonics));
+    else oscB.type = base.waveB;
+
+    oscA.frequency.value = freq;
+    oscB.frequency.value = freq;
+    oscB.detune.value = base.detune;
+
+    const gainA = ctx.createGain();
+    const gainB = ctx.createGain();
+    gainA.gain.value = 1 - base.mix * 0.5;
+    gainB.gain.value = base.mix * 0.5;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = base.filterType;
+    filter.frequency.value = Math.min(base.cutoff, ctx.sampleRate / 2 - 100);
+    filter.Q.value = base.resonance;
+
+    const gain = ctx.createGain();
+    const peak = Math.max(0.001, velocity * 0.5);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + base.attack);
+    gain.gain.linearRampToValueAtTime(
+      Math.max(0.0002, peak * base.sustain),
+      now + base.attack + base.decay,
+    );
+
+    oscA.connect(gainA).connect(filter);
+    oscB.connect(gainB).connect(filter);
+    filter.connect(gain).connect(this.voiceBus);
+    oscA.start(now);
+    oscB.start(now);
+
+    this.voices.set(midi, { oscA, oscB, gain, filter, release: base.release });
+  }
+
+  noteOff(midi: number, releaseOverride?: number): void {
+    const voice = this.voices.get(midi);
+    const ctx = this.ctx;
+    if (!voice || !ctx) return;
+    const now = ctx.currentTime;
+    const release = releaseOverride ?? voice.release;
+    voice.gain.gain.cancelScheduledValues(now);
+    voice.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.01, release / 3.5));
+    const stopAt = now + release + 0.15;
+    try {
+      voice.oscA.stop(stopAt);
+      voice.oscB.stop(stopAt);
+    } catch {
+      /* already stopped */
+    }
+    voice.oscA.onended = () => {
+      voice.oscA.disconnect();
+      voice.oscB.disconnect();
+      voice.gain.disconnect();
+      voice.filter.disconnect();
+    };
+    this.voices.delete(midi);
+  }
+
+  playNote(midi: number, duration: number, velocity = 0.8, preset: VoicePreset = 'synth'): void {
+    this.noteOn(midi, velocity, preset);
+    window.setTimeout(() => this.noteOff(midi), Math.max(30, duration * 1000));
+  }
+
+  stopAll(): void {
+    for (const midi of [...this.voices.keys()]) this.noteOff(midi, 0.05);
+  }
+
+  playDrum(kind: DrumKind, velocity = 0.8): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.drumBus) return;
+    const now = ctx.currentTime;
+
+    if (kind === 'kick') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(155, now);
+      osc.frequency.exponentialRampToValueAtTime(44, now + 0.12);
+      gain.gain.setValueAtTime(Math.max(0.001, velocity), now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.3);
+      osc.connect(gain).connect(this.drumBus);
+      osc.start(now);
+      osc.stop(now + 0.32);
+      return;
+    }
+
+    if (!this.noiseBuffer) return;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    if (kind === 'snare') {
+      filter.type = 'bandpass';
+      filter.frequency.value = 1900;
+      filter.Q.value = 0.7;
+      gain.gain.setValueAtTime(Math.max(0.001, velocity * 0.6), now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
+      source.connect(filter).connect(gain).connect(this.drumBus);
+      source.start(now);
+      source.stop(now + 0.2);
+      const body = ctx.createOscillator();
+      const bodyGain = ctx.createGain();
+      body.type = 'triangle';
+      body.frequency.setValueAtTime(190, now);
+      bodyGain.gain.setValueAtTime(velocity * 0.35, now);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.1);
+      body.connect(bodyGain).connect(this.drumBus);
+      body.start(now);
+      body.stop(now + 0.12);
+      return;
+    }
+
+    if (kind === 'hat') {
+      filter.type = 'highpass';
+      filter.frequency.value = 7200;
+      gain.gain.setValueAtTime(Math.max(0.001, velocity * 0.32), now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
+      source.connect(filter).connect(gain).connect(this.drumBus);
+      source.start(now);
+      source.stop(now + 0.06);
+      return;
+    }
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(520, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + 0.09);
+    filter.Q.value = 1.4;
+    gain.gain.setValueAtTime(Math.max(0.001, velocity * 0.5), now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+    source.connect(filter).connect(gain).connect(this.drumBus);
+    source.start(now);
+    source.stop(now + 0.16);
+    const ring = ctx.createOscillator();
+    const ringGain = ctx.createGain();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(310, now);
+    ring.frequency.exponentialRampToValueAtTime(180, now + 0.1);
+    ringGain.gain.setValueAtTime(velocity * 0.28, now);
+    ringGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+    ring.connect(ringGain).connect(this.drumBus);
+    ring.start(now);
+    ring.stop(now + 0.17);
+  }
+}

@@ -1,0 +1,145 @@
+export interface MidiNote {
+  midi: number;
+  startTick: number;
+  durationTicks: number;
+  velocity: number;
+}
+
+export interface MidiTrack {
+  name: string;
+  channel: number;
+  notes: MidiNote[];
+}
+
+class ByteWriter {
+  private bytes: number[] = [];
+
+  push(...values: number[]): void {
+    for (const value of values) this.bytes.push(value & 0xff);
+  }
+
+  u16(value: number): void {
+    this.push((value >> 8) & 0xff, value & 0xff);
+  }
+
+  u32(value: number): void {
+    this.push((value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff);
+  }
+
+  ascii(text: string): void {
+    for (let i = 0; i < text.length; i++) this.push(text.charCodeAt(i));
+  }
+
+  vlv(value: number): void {
+    let buffer = value & 0x7f;
+    let remaining = value >>> 7;
+    while (remaining > 0) {
+      buffer <<= 8;
+      buffer |= (remaining & 0x7f) | 0x80;
+      remaining >>>= 7;
+    }
+    for (;;) {
+      this.push(buffer & 0xff);
+      if (buffer & 0x80) buffer >>>= 8;
+      else break;
+    }
+  }
+
+  toUint8Array(): Uint8Array {
+    return new Uint8Array(this.bytes);
+  }
+
+  get length(): number {
+    return this.bytes.length;
+  }
+}
+
+interface TimedEvent {
+  tick: number;
+  order: number;
+  bytes: number[];
+}
+
+function writeMeta(writer: ByteWriter, type: number, payload: number[]): void {
+  writer.push(0xff, type);
+  writer.vlv(payload.length);
+  writer.push(...payload);
+}
+
+function buildTrack(name: string, channel: number, notes: MidiNote[]): Uint8Array {
+  const events: TimedEvent[] = [];
+  for (const note of notes) {
+    const midi = Math.max(0, Math.min(127, Math.round(note.midi)));
+    const velocity = Math.max(1, Math.min(127, Math.round(note.velocity)));
+    const start = Math.max(0, Math.round(note.startTick));
+    const end = start + Math.max(1, Math.round(note.durationTicks));
+    events.push({ tick: start, order: 1, bytes: [0x90 | (channel & 0x0f), midi, velocity] });
+    events.push({ tick: end, order: 0, bytes: [0x80 | (channel & 0x0f), midi, 0] });
+  }
+  events.sort((a, b) => a.tick - b.tick || a.order - b.order || a.bytes[1] - b.bytes[1]);
+
+  const writer = new ByteWriter();
+  writer.ascii('MTrk');
+  const lengthOffset = writer.length;
+  writer.u32(0);
+  const start = writer.length;
+
+  writeMeta(writer, 0x03, Array.from(name).map((char) => char.charCodeAt(0)));
+  writer.push(0xc0 | (channel & 0x0f), 0);
+
+  let lastTick = 0;
+  for (const event of events) {
+    writer.vlv(event.tick - lastTick);
+    writer.push(...event.bytes);
+    lastTick = event.tick;
+  }
+
+  writer.push(0x00, 0xff, 0x2f, 0x00);
+  const trackLength = writer.length - start;
+  const result = writer.toUint8Array();
+  result[lengthOffset] = (trackLength >>> 24) & 0xff;
+  result[lengthOffset + 1] = (trackLength >>> 16) & 0xff;
+  result[lengthOffset + 2] = (trackLength >>> 8) & 0xff;
+  result[lengthOffset + 3] = trackLength & 0xff;
+  return result;
+}
+
+function buildConductorTrack(bpm: number): Uint8Array {
+  const writer = new ByteWriter();
+  writer.ascii('MTrk');
+  const lengthOffset = writer.length;
+  writer.u32(0);
+  const start = writer.length;
+
+  writeMeta(writer, 0x03, Array.from('SonaWave').map((char) => char.charCodeAt(0)));
+  const microsPerQuarter = Math.round(60_000_000 / Math.max(20, bpm));
+  writeMeta(writer, 0x51, [
+    (microsPerQuarter >>> 16) & 0xff,
+    (microsPerQuarter >>> 8) & 0xff,
+    microsPerQuarter & 0xff,
+  ]);
+  writeMeta(writer, 0x58, [4, 2, 24, 8]);
+  writer.push(0x00, 0xff, 0x2f, 0x00);
+
+  const trackLength = writer.length - start;
+  const result = writer.toUint8Array();
+  result[lengthOffset] = (trackLength >>> 24) & 0xff;
+  result[lengthOffset + 1] = (trackLength >>> 16) & 0xff;
+  result[lengthOffset + 2] = (trackLength >>> 8) & 0xff;
+  result[lengthOffset + 3] = trackLength & 0xff;
+  return result;
+}
+
+export function encodeMidi(tracks: MidiTrack[], bpm = 120, ppq = 480): Uint8Array {
+  const chunks: Uint8Array[] = [buildConductorTrack(bpm)];
+  for (const track of tracks) chunks.push(buildTrack(track.name, track.channel, track.notes));
+
+  const writer = new ByteWriter();
+  writer.ascii('MThd');
+  writer.u32(6);
+  writer.u16(1);
+  writer.u16(chunks.length);
+  writer.u16(ppq);
+  for (const chunk of chunks) writer.push(...Array.from(chunk));
+  return writer.toUint8Array();
+}
