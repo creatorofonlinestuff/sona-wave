@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { AudioFileAnalysis, analyzeAudioBuffer } from '../lib/analysis';
+import { formatDb, formatLufs } from '../lib/lufs';
 import { PitchReading, detectPitch, freqToNote } from '../lib/pitch';
 import { Icon } from './Icon';
 import { Theme } from './ui';
@@ -11,8 +13,12 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState<MicReading | null>(null);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  const [fileAnalysis, setFileAnalysis] = useState<(AudioFileAnalysis & { name: string }) | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rafRef = useRef(0);
 
   const stop = () => {
@@ -81,13 +87,36 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
     }
   };
 
+  const analyzeFile = async (file: File) => {
+    setError(null);
+    setAnalyzing(true);
+    try {
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) throw new Error('Web Audio is not available in this browser.');
+      const ctx = new Ctor();
+      try {
+        const bytes = await file.arrayBuffer();
+        const buffer = await ctx.decodeAudioData(bytes);
+        setFileAnalysis({ ...analyzeAudioBuffer(buffer), name: file.name });
+      } finally {
+        void ctx.close();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not decode that audio file.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
   const cents = Math.max(-50, Math.min(50, reading?.cents ?? 0));
   const needle = 50 + cents;
   const target = reading ? 440 * Math.pow(2, (reading.midi - 69) / 12) : null;
   const inTune = reading !== null && Math.abs(reading.cents) < 5;
 
   return (
-    <section className={`card ${className ?? ''}`} aria-labelledby="mic-title">
+    <section id="mic-lab" className={`card ${className ?? ''}`} aria-labelledby="mic-title">
       <div className="card-head">
         <div>
           <span className="eyebrow">Live input lab</span>
@@ -134,6 +163,85 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
       <div style={{ marginTop: 10 }}>
         <Waterfall analyser={analyser} theme={theme} />
       </div>
+
+      <div
+        className={`drop-zone${dragging ? ' is-dragging' : ''}`}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          const file = event.dataTransfer.files?.[0];
+          if (file) void analyzeFile(file);
+        }}
+      >
+        <Icon name="fileAudio" size={17} />
+        <div>
+          <strong>{analyzing ? 'Analyzing track…' : 'Drop an MP3 / WAV to inspect it'}</strong>
+          <span>Key, tempo, loudness and spectrum, right in the browser.</span>
+        </div>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileInputRef.current?.click()}>
+          Browse
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="audio/*"
+          hidden
+          aria-label="Choose an audio file"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void analyzeFile(file);
+            event.target.value = '';
+          }}
+        />
+      </div>
+
+      {fileAnalysis ? (
+        <div>
+          <div className="file-meta">
+            <span className="tag tag--accent">{fileAnalysis.name}</span>
+            <span className="tag">{Math.round(fileAnalysis.duration)}s</span>
+          </div>
+          <div className="readout-grid" style={{ marginTop: 8 }}>
+            <div className="readout">
+              <span>Key</span>
+              <strong>
+                {fileAnalysis.key ? `${fileAnalysis.key.tonic} ${fileAnalysis.key.mode}` : '–'}
+              </strong>
+            </div>
+            <div className="readout">
+              <span>Tempo</span>
+              <strong>
+                {fileAnalysis.bpm || '–'}
+                <small> BPM</small>
+              </strong>
+            </div>
+            <div className="readout">
+              <span>Integrated</span>
+              <strong>
+                {formatLufs(fileAnalysis.loudness.integratedLufs)}
+                <small> LUFS</small>
+              </strong>
+            </div>
+            <div className="readout">
+              <span>True peak</span>
+              <strong>
+                {formatDb(fileAnalysis.loudness.truePeakDbtp)}
+                <small> dBTP</small>
+              </strong>
+            </div>
+          </div>
+          <div className="file-spectrum" aria-hidden="true">
+            {fileAnalysis.spectrum.map((value, index) => (
+              <span key={index} style={{ height: `${Math.max(3, value * 100)}%` }} />
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <p className="hint" style={{ marginTop: 8, color: 'var(--meter-hot)' }}>

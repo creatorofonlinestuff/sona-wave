@@ -15,10 +15,12 @@ import {
   generateProgression,
   getScale,
   midiToFreq,
+  scaleMidi,
   tensionCurve,
 } from './lib/harmony';
 import { encodeMidi } from './lib/midi';
 import { fetchHarmonyReadings } from './lib/harmonyApi';
+import { createSafeStore } from './lib/persistence';
 import {
   Arrangement,
   CriticSuggestion,
@@ -34,6 +36,7 @@ import { MasteringPanel } from './components/MasteringPanel';
 import { MicPanel } from './components/MicPanel';
 import { ProducerPanel } from './components/ProducerPanel';
 import { SequencerPanel } from './components/SequencerPanel';
+import { SketchBar } from './components/SketchBar';
 import { StudioHeader } from './components/StudioHeader';
 import { SynthPanel } from './components/SynthPanel';
 import { StudioMode, Theme } from './components/ui';
@@ -42,37 +45,67 @@ import { Icon } from './components/Icon';
 const INITIAL_VIBE = '1995 Biddu / Alisha Chinai breezy synth-pop hook';
 const INITIAL_ARRANGEMENT = generateArrangement(INITIAL_VIBE, 1);
 
-function readStored<T extends string>(key: string, fallback: T): T {
-  try {
-    const value = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
-    return (value as T | null) ?? fallback;
-  } catch {
-    return fallback;
-  }
+interface UiPreferences {
+  theme: Theme;
+  mode: StudioMode;
 }
 
+interface PatchSnapshot {
+  synth: SynthParams;
+  master: MasterParams;
+}
+
+interface SessionSnapshot {
+  vibe: string;
+  seed: number;
+  scaleId: string;
+  rootMidi: number;
+  tuning: TuningSystem;
+  arrangement: Arrangement;
+}
+
+const uiStore = createSafeStore<UiPreferences>('sonawave.ui', { theme: 'light', mode: 'sketch' });
+const patchStore = createSafeStore<PatchSnapshot>('sonawave.patch', {
+  synth: DEFAULT_SYNTH_PARAMS,
+  master: DEFAULT_MASTER_PARAMS,
+});
+const sessionStore = createSafeStore<SessionSnapshot>('sonawave.session', {
+  vibe: INITIAL_VIBE,
+  seed: 1,
+  scaleId: INITIAL_ARRANGEMENT.scaleId,
+  rootMidi: INITIAL_ARRANGEMENT.rootMidi,
+  tuning: '12-TET',
+  arrangement: INITIAL_ARRANGEMENT,
+});
+
 export default function App() {
-  const [theme, setTheme] = useState<Theme>(() => readStored('sonawave.theme', 'light'));
-  const [mode, setMode] = useState<StudioMode>(() => readStored('sonawave.mode', 'sketch'));
+  const [restored] = useState(() => ({
+    ui: uiStore.read(),
+    patch: patchStore.read(),
+    session: sessionStore.read(),
+  }));
+  const [theme, setTheme] = useState<Theme>(restored.ui.theme);
+  const [mode, setMode] = useState<StudioMode>(restored.ui.mode);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const [synth, setSynth] = useState<SynthParams>(DEFAULT_SYNTH_PARAMS);
-  const [master, setMaster] = useState<MasterParams>(DEFAULT_MASTER_PARAMS);
+  const [synth, setSynth] = useState<SynthParams>(restored.patch.synth);
+  const [master, setMaster] = useState<MasterParams>(restored.patch.master);
   const [engine] = useState(() => new SonaEngine());
 
-  const [arrangement, setArrangement] = useState<Arrangement>(INITIAL_ARRANGEMENT);
-  const [vibeDraft, setVibeDraft] = useState(INITIAL_VIBE);
-  const [vibe, setVibe] = useState(INITIAL_VIBE);
-  const [seed, setSeed] = useState(1);
-  const [scaleId, setScaleId] = useState(INITIAL_ARRANGEMENT.scaleId);
-  const [rootMidi, setRootMidi] = useState(INITIAL_ARRANGEMENT.rootMidi);
-  const [tuning, setTuning] = useState<TuningSystem>('12-TET');
+  const [arrangement, setArrangement] = useState<Arrangement>(restored.session.arrangement);
+  const [vibeDraft, setVibeDraft] = useState(restored.session.vibe);
+  const [vibe, setVibe] = useState(restored.session.vibe);
+  const [seed, setSeed] = useState(restored.session.seed);
+  const [scaleId, setScaleId] = useState(restored.session.scaleId);
+  const [rootMidi, setRootMidi] = useState(restored.session.rootMidi);
+  const [tuning, setTuning] = useState<TuningSystem>(restored.session.tuning);
   const [lockedProgression, setLockedProgression] = useState<Chord[] | null>(null);
   const [selectedChordIndex, setSelectedChordIndex] = useState(0);
 
   const [playing, setPlaying] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [heldNotes, setHeldNotes] = useState<Set<number>>(new Set());
+  const [auditionTones, setAuditionTones] = useState<Set<number>>(new Set());
   const [audioReady, setAudioReady] = useState(false);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const [leftAnalyser, setLeftAnalyser] = useState<AnalyserNode | null>(null);
@@ -82,6 +115,7 @@ export default function App() {
   const [engineSource, setEngineSource] = useState<'go' | 'fallback'>('fallback');
 
   const toastTimer = useRef<number | undefined>(undefined);
+  const auditionTimer = useRef<number | undefined>(undefined);
   const pendingNotes = useRef<Set<number>>(new Set());
   const arrangementRef = useRef(arrangement);
   arrangementRef.current = arrangement;
@@ -93,26 +127,31 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
 
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(toastTimer.current);
+      window.clearTimeout(auditionTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('sonawave.theme', theme);
-    } catch {
-      /* storage unavailable */
-    }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#12100E' : '#FAF8F5');
   }, [theme]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('sonawave.mode', mode);
-    } catch {
-      /* storage unavailable */
-    }
-  }, [mode]);
+    uiStore.write({ theme, mode });
+  }, [theme, mode]);
+
+  useEffect(() => {
+    patchStore.write({ synth, master });
+  }, [synth, master]);
+
+  useEffect(() => {
+    sessionStore.write({ vibe, seed, scaleId, rootMidi, tuning, arrangement });
+  }, [vibe, seed, scaleId, rootMidi, tuning, arrangement]);
 
   useEffect(() => {
     const endpoint = import.meta.env.VITE_HARMONY_ENDPOINT as string | undefined;
@@ -212,16 +251,22 @@ export default function App() {
     setSeed((value) => value + 1);
   }, []);
 
-  const applySuggestion = useCallback(
-    (suggestion: CriticSuggestion) => {
-      if (!suggestion.chord) return;
+  const applyChordUpgrade = useCallback(
+    (chord: Chord, label: string) => {
       const next = [...progression];
-      next[next.length - 1] = suggestion.chord;
+      next[next.length - 1] = chord;
       const tensions = tensionCurve(next, tuning);
-      setLockedProgression(next.map((chord, index) => ({ ...chord, tension: tensions[index] })));
-      notify(`${suggestion.title} applied`);
+      setLockedProgression(next.map((item, index) => ({ ...item, tension: tensions[index] })));
+      notify(label);
     },
     [progression, tuning, notify],
+  );
+
+  const applySuggestion = useCallback(
+    (suggestion: CriticSuggestion) => {
+      if (suggestion.chord) applyChordUpgrade(suggestion.chord, `${suggestion.title} applied`);
+    },
+    [applyChordUpgrade],
   );
 
   const toggleTransport = useCallback(async () => {
@@ -311,20 +356,22 @@ export default function App() {
       if (!(await ensureAudio())) return;
       for (const note of chord.notes) engine.playNote(note, 1.1, 0.75, 'chord');
       engine.playNote(chord.rootMidi - 12, 1, 0.5, 'bass');
+      setAuditionTones(new Set(chord.notes));
+      window.clearTimeout(auditionTimer.current);
+      auditionTimer.current = window.setTimeout(() => setAuditionTones(new Set()), 1300);
     },
     [engine, ensureAudio],
   );
 
-  const auditionProgression = useCallback(async () => {
-    if (!(await ensureAudio())) return;
-    const interval = (60 / arrangementRef.current.bpm) * 2;
-    displayProgression.forEach((chord, index) => {
-      window.setTimeout(() => {
-        for (const note of chord.notes) engine.playNote(note, interval * 0.85, 0.7, 'chord');
-        engine.playNote(chord.rootMidi - 24, interval * 0.8, 0.5, 'bass');
-      }, index * interval * 1000);
-    });
-  }, [displayProgression, engine, ensureAudio]);
+  const chordTones = useMemo(() => {
+    const tones = new Set<number>(auditionTones);
+    if (playing && arrangement.progression.length > 0) {
+      const chord =
+        arrangement.progression[Math.floor(currentStep / 4) % arrangement.progression.length];
+      chord?.notes.forEach((note) => tones.add(note));
+    }
+    return tones;
+  }, [auditionTones, playing, currentStep, arrangement.progression]);
 
   const toggleDrum = useCallback((row: keyof DrumPattern, step: number) => {
     setArrangement((previous) => ({
@@ -336,6 +383,40 @@ export default function App() {
         ),
       },
     }));
+  }, []);
+
+  const toggleNote = useCallback((track: 'chords' | 'bass' | 'melody', step: number) => {
+    setArrangement((previous) => {
+      const existing = previous[track].some((note) => note.step === step);
+      if (existing) {
+        return { ...previous, [track]: previous[track].filter((note) => note.step !== step) };
+      }
+      const chord =
+        previous.progression[Math.min(previous.progression.length - 1, Math.floor(step / 4))];
+      if (track === 'chords') {
+        const added = chord.notes.map((midi) => ({ step, midi, length: 4, velocity: 72, offset: 0 }));
+        return { ...previous, chords: [...previous.chords, ...added] };
+      }
+      if (track === 'bass') {
+        return {
+          ...previous,
+          bass: [...previous.bass, { step, midi: chord.rootMidi - 24, length: 1, velocity: 88, offset: 0 }],
+        };
+      }
+      const scale = getScale(previous.scaleId);
+      const midi = scaleMidi(scale, 4 + (step % 5), previous.rootMidi) + 12;
+      return {
+        ...previous,
+        melody: [...previous.melody, { step, midi, length: 1, velocity: 78, offset: 0 }],
+      };
+    });
+  }, []);
+
+  const openAnalyzer = useCallback(() => {
+    setMode('producer');
+    window.setTimeout(() => {
+      document.getElementById('mic-lab')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }, 80);
   }, []);
 
   const handleExport = useCallback(
@@ -435,10 +516,26 @@ export default function App() {
         playing={playing}
         onToggleTransport={() => void toggleTransport()}
         onOpenPalette={() => setPaletteOpen(true)}
+        onExportWav={() => void handleExport('master')}
+        onExportMidi={() => void handleExport('midi')}
+        onOpenAnalyzer={openAnalyzer}
+        exporting={exporting !== null}
       />
 
       <main className="workspace">
         <div className="studio-grid">
+          {mode === 'sketch' ? (
+            <SketchBar
+              vibe={vibeDraft}
+              onVibeChange={setVibeDraft}
+              onGenerate={() => commitVibe(vibeDraft)}
+              onPreset={commitVibe}
+              activePresetId={activePresetId}
+              scaleName={getScale(scaleId).name}
+              bpm={arrangement.bpm}
+            />
+          ) : null}
+
           <HarmonyPanel
             className={mode === 'sketch' ? 'span-7' : 'span-5'}
             rootMidi={rootMidi}
@@ -456,7 +553,9 @@ export default function App() {
             progression={displayProgression}
             onRegenerate={regenerate}
             onAuditionChord={(chord) => void auditionChord(chord)}
-            onAuditionProgression={() => void auditionProgression()}
+            onAuditionProgression={() => void toggleTransport()}
+            onApplyUpgrade={(chord) => applyChordUpgrade(chord, 'Harmonic upgrade voiced')}
+            loopPlaying={playing}
             selectedIndex={Math.min(selectedChordIndex, displayProgression.length - 1)}
             onSelectChord={setSelectedChordIndex}
             detailed={mode !== 'sketch'}
@@ -469,6 +568,7 @@ export default function App() {
             analyser={analyser}
             theme={theme}
             activeNotes={heldNotes}
+            chordTones={chordTones}
             onNoteOn={noteOn}
             onNoteOff={noteOff}
             onPanic={() => {
@@ -488,6 +588,7 @@ export default function App() {
               onPlay={() => void toggleTransport()}
               onStop={() => void toggleTransport()}
               onToggleDrum={toggleDrum}
+              onToggleNote={toggleNote}
               bpm={arrangement.bpm}
               onBpmChange={(value) => setArrangement((previous) => ({ ...previous, bpm: value }))}
               swing={arrangement.swing}

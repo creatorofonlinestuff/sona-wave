@@ -24,6 +24,7 @@ export function SynthPanel({
   analyser,
   theme,
   activeNotes,
+  chordTones,
   onNoteOn,
   onNoteOff,
   onPanic,
@@ -36,6 +37,7 @@ export function SynthPanel({
   analyser: AnalyserNode | null;
   theme: Theme;
   activeNotes: Set<number>;
+  chordTones?: Set<number>;
   onNoteOn: (midi: number) => void;
   onNoteOff: (midi: number) => void;
   onPanic: () => void;
@@ -155,6 +157,7 @@ export function SynthPanel({
       <div className="divider" />
       <Keyboard
         activeNotes={activeNotes}
+        chordTones={chordTones}
         onNoteOn={onNoteOn}
         onNoteOff={onNoteOff}
         enabled={keyboardEnabled ?? true}

@@ -40,11 +40,13 @@ function noteLabel(midi: number): string {
 
 export function Keyboard({
   activeNotes,
+  chordTones,
   onNoteOn,
   onNoteOff,
   enabled = true,
 }: {
   activeNotes: Set<number>;
+  chordTones?: Set<number>;
   onNoteOn: (midi: number) => void;
   onNoteOff: (midi: number) => void;
   enabled?: boolean;
@@ -118,7 +120,7 @@ export function Keyboard({
           <button
             key={midi}
             type="button"
-            className={`white-key${activeNotes.has(midi) ? ' is-active' : ''}`}
+            className={`white-key${activeNotes.has(midi) ? ' is-active' : ''}${chordTones?.has(midi) ? ' is-chord-tone' : ''}`}
             aria-label={`Play ${noteLabel(midi)}`}
             title={noteLabel(midi)}
             onPointerDown={(event) => {
@@ -129,14 +131,15 @@ export function Keyboard({
             onPointerLeave={() => onNoteOff(midi)}
             onPointerCancel={() => onNoteOff(midi)}
           >
-            {keyLabelFor(midi)}
+            <span className="key-note">{noteLabel(midi)}</span>
+            <span className="key-shortcut">{keyLabelFor(midi)}</span>
           </button>
         ))}
         {blacks.map(({ midi, left }) => (
           <button
             key={midi}
             type="button"
-            className={`black-key${activeNotes.has(midi) ? ' is-active' : ''}`}
+            className={`black-key${activeNotes.has(midi) ? ' is-active' : ''}${chordTones?.has(midi) ? ' is-chord-tone' : ''}`}
             style={{ left: `${left}%` }}
             aria-label={`Play ${noteLabel(midi)}`}
             title={noteLabel(midi)}
@@ -148,13 +151,14 @@ export function Keyboard({
             onPointerLeave={() => onNoteOff(midi)}
             onPointerCancel={() => onNoteOff(midi)}
           >
-            {keyLabelFor(midi)}
+            <span className="key-note">{NOTE_LABELS[midi % 12]}</span>
+            <span className="key-shortcut">{keyLabelFor(midi)}</span>
           </button>
         ))}
       </div>
       <div className="keyboard-hint">
         <span>C4 – B5 · polyphonic</span>
-        <span>Z–M &amp; Q–U rows play · hold for sustain</span>
+        <span>Z–M &amp; Q–U rows play · chord tones glow amber</span>
       </div>
     </div>
   );

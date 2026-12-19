@@ -100,8 +100,9 @@ function drawIdleWave(
   ctx.globalAlpha = 0.5;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
+  const breathe = amplitude * (0.84 + 0.16 * Math.sin(time / 1300));
   for (let x = 0; x <= width; x += 3) {
-    const y = height / 2 + Math.sin(x * 0.032 + time / 900) * height * amplitude;
+    const y = height / 2 + Math.sin(x * 0.032 + time / 900) * height * breathe;
     if (x === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
@@ -136,7 +137,22 @@ export function Scope({
       ctx.globalAlpha = 1;
 
       if (!analyser) {
-        drawIdleWave(ctx, width, height, colors, time);
+        if (kind === 'spectrum') {
+          const bars = 28;
+          for (let i = 0; i < bars; i++) {
+            const value =
+              0.05 +
+              0.05 * Math.abs(Math.sin(time / 720 + i * 0.45)) +
+              0.03 * Math.abs(Math.sin(time / 1150 + i * 1.3));
+            ctx.fillStyle = colors.cool;
+            ctx.globalAlpha = 0.2 + value;
+            const barHeight = value * (height - 14);
+            ctx.fillRect((i * width) / bars + 2, height - barHeight - 5, width / bars - 3, barHeight);
+          }
+          ctx.globalAlpha = 1;
+        } else {
+          drawIdleWave(ctx, width, height, colors, time);
+        }
         return;
       }
 

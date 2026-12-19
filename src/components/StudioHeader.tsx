@@ -15,6 +15,10 @@ export function StudioHeader({
   playing,
   onToggleTransport,
   onOpenPalette,
+  onExportWav,
+  onExportMidi,
+  onOpenAnalyzer,
+  exporting,
 }: {
   theme: Theme;
   onToggleTheme: () => void;
@@ -23,6 +27,10 @@ export function StudioHeader({
   playing: boolean;
   onToggleTransport: () => void;
   onOpenPalette: () => void;
+  onExportWav: () => void;
+  onExportMidi: () => void;
+  onOpenAnalyzer: () => void;
+  exporting: boolean;
 }) {
   return (
     <header className="studio-header">
@@ -52,6 +60,40 @@ export function StudioHeader({
       </nav>
 
       <div className="header-actions">
+        <div className="header-export-group">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm header-export"
+            onClick={onExportWav}
+            disabled={exporting}
+            aria-label="Export WAV"
+            title="Bounce master WAV"
+          >
+            <Icon name="fileAudio" size={12} />
+            <span className="export-label">WAV</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm header-export"
+            onClick={onExportMidi}
+            disabled={exporting}
+            aria-label="Export MIDI"
+            title="Export multi-track MIDI"
+          >
+            <Icon name="fileMidi" size={12} />
+            <span className="export-label">MIDI</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-soft btn-sm header-export"
+            onClick={onOpenAnalyzer}
+            aria-label="Analyze microphone or audio file"
+            title="Mic tuner / drop MP3"
+          >
+            <Icon name="mic" size={12} />
+            <span className="export-label">Mic / MP3</span>
+          </button>
+        </div>
         <button
           type="button"
           className="cmd-trigger"

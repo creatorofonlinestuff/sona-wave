@@ -70,7 +70,16 @@ const PRESET_OVERRIDES: Record<VoicePreset, Partial<SynthParams>> = {
   pad: { waveA: 'triangle', waveB: 'sine', attack: 0.16, release: 0.9, cutoff: 1500, sustain: 0.78 },
   bass: { waveA: 'square', waveB: 'sine', attack: 0.004, decay: 0.16, sustain: 0.45, release: 0.14, cutoff: 520 },
   lead: { waveA: 'sawtooth', waveB: 'triangle', attack: 0.008, decay: 0.18, sustain: 0.6, release: 0.26, cutoff: 3200 },
-  chord: { waveA: 'triangle', waveB: 'sawtooth', attack: 0.03, release: 0.5, cutoff: 1900, sustain: 0.6 },
+  chord: {
+    waveA: 'sine',
+    waveB: 'triangle',
+    mix: 0.55,
+    attack: 0.006,
+    decay: 0.42,
+    sustain: 0.34,
+    release: 0.55,
+    cutoff: 2600,
+  },
 };
 
 interface Voice {

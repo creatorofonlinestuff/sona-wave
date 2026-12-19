@@ -24,6 +24,7 @@ export function SequencerPanel({
   onPlay,
   onStop,
   onToggleDrum,
+  onToggleNote,
   bpm,
   onBpmChange,
   swing,
@@ -38,6 +39,7 @@ export function SequencerPanel({
   onPlay: () => void;
   onStop: () => void;
   onToggleDrum: (row: keyof DrumPattern, step: number) => void;
+  onToggleNote: (track: 'chords' | 'bass' | 'melody', step: number) => void;
   bpm: number;
   onBpmChange: (value: number) => void;
   swing: number;
@@ -104,25 +106,31 @@ export function SequencerPanel({
 
         {NOTE_ROWS.map((row) => {
           const notes = arrangement[row.key];
-          const color = row.color;
           return (
             <div className="seq-row" key={row.key}>
               <span className="seq-label">{row.label}</span>
-              <div className="seq-track-notes" aria-label={`${row.label} piano roll`}>
-                {notes.map((note, index) => (
-                  <span
-                    key={`${note.step}-${note.midi}-${index}`}
-                    className={`note-block${color === 'warm' ? ' note-block--warm' : color === 'accent' ? ' note-block--accent' : ''}`}
-                    style={{
-                      left: `${(note.step / 16) * 100}%`,
-                      width: `${Math.max(4, (note.length / 16) * 100)}%`,
-                    }}
-                    title={`Step ${note.step + 1} · MIDI ${note.midi} · velocity ${note.velocity}`}
-                  />
-                ))}
-                {playing ? (
-                  <span className="seq-playhead" style={{ left: `${(currentStep / 16) * 100}%` }} />
-                ) : null}
+              <div className="steps">
+                {Array.from({ length: 16 }, (_, step) => {
+                  const atStep = notes.filter((note) => note.step === step);
+                  const active = atStep.length > 0;
+                  const velocity = active
+                    ? Math.min(1, Math.max(...atStep.map((note) => note.velocity)) / 127)
+                    : 0;
+                  const colorClass =
+                    row.key === 'bass' ? ' note-step--warm' : row.key === 'melody' ? ' note-step--cool' : '';
+                  return (
+                    <button
+                      key={step}
+                      type="button"
+                      className={`step${step % 4 === 0 ? ' is-downbeat' : ''}${active ? ' is-active' : ''}${colorClass}${playing && currentStep === step ? ' is-current' : ''}`}
+                      style={{ '--vel': velocity } as CSSProperties}
+                      aria-label={`Toggle ${row.label} step ${step + 1}`}
+                      aria-pressed={active}
+                      title={atStep.map((note) => `MIDI ${note.midi}`).join(' · ') || `Add ${row.label}`}
+                      onClick={() => onToggleNote(row.key, step)}
+                    />
+                  );
+                })}
               </div>
             </div>
           );

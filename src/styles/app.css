@@ -164,6 +164,22 @@ button {
   gap: 8px;
 }
 
+.header-export-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.header-export {
+  padding: 6px 8px;
+}
+
+@media (max-width: 1320px) {
+  .header-export .export-label {
+    display: none;
+  }
+}
+
 .icon-btn {
   width: 34px;
   height: 34px;
@@ -606,6 +622,38 @@ select:focus,
   border-color: color-mix(in srgb, var(--accent-primary) 26%, transparent);
 }
 
+.chip-btn {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-raised);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 5px 10px;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--speed) var(--ease), border-color var(--speed) var(--ease),
+    background var(--speed) var(--ease);
+}
+
+.chip-btn:hover {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.chip-btn.is-active {
+  background: var(--accent-tint);
+  border-color: color-mix(in srgb, var(--accent-primary) 32%, transparent);
+  color: var(--accent-primary);
+}
+
+.sketch-bar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
 /* -------------------------------- visualizers ------------------------------- */
 
 .viz-frame {
@@ -793,6 +841,49 @@ select:focus,
   color: var(--text-tertiary);
   font-family: var(--font-mono);
   letter-spacing: 0.03em;
+}
+
+.white-key {
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1;
+}
+
+.black-key {
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1;
+}
+
+.key-note {
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
+}
+
+.key-shortcut {
+  font-size: 7.5px;
+  opacity: 0.6;
+}
+
+.black-key .key-note,
+.black-key .key-shortcut {
+  font-size: 7px;
+}
+
+.white-key.is-active .key-note,
+.white-key.is-active .key-shortcut {
+  color: var(--accent-primary);
+  opacity: 1;
+}
+
+.white-key.is-chord-tone:not(.is-active) {
+  background: color-mix(in srgb, var(--accent-warm) 16%, var(--bg-surface-raised));
+  box-shadow: inset 0 -3px 0 var(--accent-warm);
+}
+
+.black-key.is-chord-tone:not(.is-active) {
+  background: linear-gradient(180deg, #5a4028, #2a1d12);
+  box-shadow: inset 0 -3px 0 var(--accent-warm), 0 3px 5px rgba(0, 0, 0, 0.35);
 }
 
 /* ------------------------------- chord strip -------------------------------- */
@@ -1020,6 +1111,16 @@ select:focus,
   background: var(--accent-primary);
   border-color: var(--accent-primary);
   opacity: calc(0.4 + var(--vel, 1) * 0.6);
+}
+
+.step.is-active.note-step--warm {
+  background: var(--accent-warm);
+  border-color: var(--accent-warm);
+}
+
+.step.is-active.note-step--cool {
+  background: var(--accent-cool);
+  border-color: var(--accent-cool);
 }
 
 .step.is-current {
@@ -1294,6 +1395,70 @@ select:focus,
   color: var(--text-secondary);
 }
 
+.drop-zone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  transition: border-color var(--speed) var(--ease), background var(--speed) var(--ease);
+}
+
+.drop-zone.is-dragging {
+  border-color: var(--accent-primary);
+  background: var(--accent-tint);
+}
+
+.drop-zone > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.drop-zone strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.drop-zone span {
+  display: block;
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.file-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.file-spectrum {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 64px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-inset);
+}
+
+.file-spectrum span {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, var(--accent-warm), var(--accent-cool));
+  opacity: 0.8;
+}
+
 /* --------------------------------- producer --------------------------------- */
 
 .vibe-form {
@@ -1405,6 +1570,15 @@ select:focus,
   color: var(--accent-warm);
   flex-shrink: 0;
   margin-top: 1px;
+}
+
+.critic-item--static {
+  cursor: default;
+}
+
+.critic-item--static:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-surface-raised);
 }
 
 /* ---------------------------------- misc ------------------------------------ */

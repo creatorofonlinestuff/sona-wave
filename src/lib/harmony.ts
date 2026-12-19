@@ -16,10 +16,36 @@ export interface Chord {
   degree: number;
   name: string;
   roman: string;
+  swara: string;
   rootMidi: number;
   notes: number[];
   inversion: number;
   tension: number;
+}
+
+const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+
+export function romanAnalysis(degree: number, notes: number[], _scale: ScaleDef): string {
+  const base = ROMAN_NUMERALS[((degree % 7) + 7) % 7];
+  if (notes.length < 3) return base;
+  const third = notes[1] - notes[0];
+  const fifth = notes[2] - notes[0];
+  const seventh = notes.length > 3 ? notes[3] - notes[0] : null;
+  const minor = third === 3 && fifth === 7;
+  const dim = third === 3 && fifth === 6;
+  const aug = third === 4 && fifth === 8;
+
+  let numeral = minor || dim ? base.toLowerCase() : base;
+  if (dim) numeral += seventh === 10 ? 'ø' : '°';
+  else if (aug) numeral += '+';
+
+  if (seventh !== null) {
+    if (seventh === 10) numeral += '7';
+    else if (seventh === 11) numeral += 'maj7';
+    else if (seventh === 9) numeral += dim ? '7' : '6';
+    else if (seventh === 6) numeral += 'b5';
+  }
+  return numeral;
 }
 
 export type ProgressionStyle =
@@ -216,14 +242,14 @@ export function buildChord(
 ): Chord {
   const notes: number[] = [];
   for (let i = 0; i < size; i++) notes.push(scaleMidi(scale, degree + i * 2, rootMidi));
-  const { suffix, minor } = chordQuality(notes);
+  const { suffix } = chordQuality(notes);
   const root = notes[0];
-  const scaleDegree = scale.degrees[((degree % scale.degrees.length) + scale.degrees.length) % scale.degrees.length];
-  const roman = minor ? scaleDegree.toLowerCase() : scaleDegree;
+  const swara = scale.degrees[((degree % scale.degrees.length) + scale.degrees.length) % scale.degrees.length];
   return {
     degree,
     name: `${NOTE_NAMES[((root % 12) + 12) % 12]}${suffix}`,
-    roman,
+    roman: romanAnalysis(degree, notes, scale),
+    swara,
     rootMidi: root,
     notes,
     inversion: 0,

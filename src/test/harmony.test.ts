@@ -77,6 +77,25 @@ describe('voice leading', () => {
   });
 });
 
+describe('roman numeral analysis', () => {
+  const dorian = getScale('dorian');
+  const root = 66;
+
+  it('figures chord quality and sevenths in F# Dorian', () => {
+    expect(buildChord(dorian, 0, root, 4).roman).toBe('i7');
+    expect(buildChord(dorian, 4, root, 4).roman).toBe('v7');
+    expect(buildChord(dorian, 3, root, 4).roman).toBe('IV7');
+    expect(buildChord(dorian, 5, root, 4).roman).toMatch(/^vi[ø°]7$/);
+  });
+
+  it('keeps swara labels for raga chords', () => {
+    const chord = buildChord(getScale('yaman'), 0, 62, 3);
+    expect(chord.swara).toBe('Sa');
+    expect(chord.roman).toBe('I');
+    expect(buildChord(getScale('bhairav'), 1, 62, 3).swara).toBe('re');
+  });
+});
+
 describe('progression generator', () => {
   it('is deterministic for a seed and returns voiced chords', () => {
     const a = generateProgression({ scale: getScale('dorian'), rootMidi: 62, seed: 7 });

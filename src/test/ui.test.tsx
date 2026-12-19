@@ -35,6 +35,36 @@ describe('adaptive studio UI', () => {
     expect(screen.queryByRole('heading', { name: /Multi-Track Sequencer/i })).not.toBeInTheDocument();
   });
 
+  it('surfaces the AI vibe bar and genre chips in Sketch mode', () => {
+    render(<App />);
+    expect(screen.getByLabelText(/Describe a vibe or song idea/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /’90s Indipop/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Yaman Ambient/i })).toBeInTheDocument();
+  });
+
+  it('reveals harmonic upgrades from the progression studio', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Upgrade/i }));
+    expect(screen.getAllByText(/Secondary dominant lift/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Apply' }).length).toBeGreaterThan(0);
+  });
+
+  it('lets producers edit note steps in the sequencer', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Producer' }));
+    const step = screen.getByRole('button', { name: 'Toggle Bass step 5' });
+    const before = step.getAttribute('aria-pressed');
+    fireEvent.click(step);
+    expect(step.getAttribute('aria-pressed')).not.toBe(before);
+  });
+
+  it('exposes WAV, MIDI and analyzer triggers in the header', () => {
+    render(<App />);
+    expect(screen.getByRole('button', { name: 'Export WAV' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Export MIDI' }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('button', { name: /Analyze microphone or audio file/i })).toBeInTheDocument();
+  });
+
   it('opens and closes the command palette with the keyboard', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });

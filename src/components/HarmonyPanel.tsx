@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Chord,
   NOTE_NAMES,
@@ -7,6 +8,7 @@ import {
   getScale,
   noteName,
   shrutiTelemetry,
+  suggestHarmonicUpgrades,
 } from '../lib/harmony';
 import { Icon } from './Icon';
 import { Segmented } from './ui';
@@ -24,6 +26,8 @@ export function HarmonyPanel({
   onRegenerate,
   onAuditionChord,
   onAuditionProgression,
+  onApplyUpgrade,
+  loopPlaying,
   selectedIndex,
   onSelectChord,
   detailed,
@@ -39,6 +43,8 @@ export function HarmonyPanel({
   onRegenerate: () => void;
   onAuditionChord: (chord: Chord) => void;
   onAuditionProgression: () => void;
+  onApplyUpgrade: (chord: Chord) => void;
+  loopPlaying: boolean;
   selectedIndex: number;
   onSelectChord: (index: number) => void;
   detailed: boolean;
@@ -46,6 +52,8 @@ export function HarmonyPanel({
   const scale = getScale(scaleId);
   const selected = progression[selectedIndex] ?? progression[0];
   const telemetry = shrutiTelemetry(scale, tuning);
+  const [showUpgrades, setShowUpgrades] = useState(false);
+  const upgrades = showUpgrades ? suggestHarmonicUpgrades(progression) : [];
 
   return (
     <section className={`card ${className ?? ''}`} aria-labelledby="harmony-title">
@@ -62,8 +70,8 @@ export function HarmonyPanel({
             <Icon name="refresh" />
           </button>
           <button type="button" className="btn btn-soft btn-sm" onClick={onAuditionProgression}>
-            <Icon name="play" size={12} />
-            Loop
+            <Icon name={loopPlaying ? 'stop' : 'play'} size={12} />
+            {loopPlaying ? 'Stop' : 'Loop'}
           </button>
         </div>
       </div>
@@ -127,7 +135,10 @@ export function HarmonyPanel({
             title={`${chord.notes.map(noteName).join(' · ')} · tension ${(chord.tension * 100).toFixed(0)}%`}
           >
             <strong>{chord.name}</strong>
-            <span>{chord.roman}</span>
+            <span>
+              {chord.roman}
+              {scale.tradition === 'indian' ? ` · ${chord.swara}` : ''}
+            </span>
           </button>
         ))}
       </div>
@@ -136,12 +147,60 @@ export function HarmonyPanel({
         <div className="btn-row" style={{ marginTop: 10 }}>
           <span className="mono" style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
             {selected.notes.map(noteName).join(' · ')}
+            {scale.tradition === 'indian' ? ` · ${selected.swara}` : ''}
           </span>
           <span style={{ flex: 1 }} />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAuditionChord(selected)}>
             <Icon name="volume" size={12} />
             Audition
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-expanded={showUpgrades}
+            onClick={() => setShowUpgrades((value) => !value)}
+          >
+            <Icon name="sparkles" size={12} />
+            Upgrade
+          </button>
+        </div>
+      ) : null}
+
+      {showUpgrades ? (
+        <div className="critic-list">
+          {upgrades.map((upgrade, index) => (
+            <div className="critic-item critic-item--static" key={`${upgrade.title}-${index}`}>
+              <span className="critic-icon">
+                <Icon name="sparkles" size={13} />
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong>{upgrade.title}</strong>
+                <span>{upgrade.detail}</span>
+                {upgrade.chord ? (
+                  <div className="btn-row" style={{ marginTop: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => upgrade.chord && onApplyUpgrade(upgrade.chord)}
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        if (!upgrade.chord) return;
+                        onAuditionChord(selected);
+                        window.setTimeout(() => upgrade.chord && onAuditionChord(upgrade.chord), 950);
+                      }}
+                    >
+                      A/B
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ))}
         </div>
       ) : null}
 
