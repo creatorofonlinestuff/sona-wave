@@ -16,6 +16,7 @@ export function StudioHeader({
   onToggleTransport,
   onOpenPalette,
   onExportWav,
+  onExportMp3,
   onExportMidi,
   onOpenAnalyzer,
   exporting,
@@ -28,6 +29,7 @@ export function StudioHeader({
   onToggleTransport: () => void;
   onOpenPalette: () => void;
   onExportWav: () => void;
+  onExportMp3: () => void;
   onExportMidi: () => void;
   onOpenAnalyzer: () => void;
   exporting: boolean;
@@ -71,6 +73,17 @@ export function StudioHeader({
           >
             <Icon name="fileAudio" size={12} />
             <span className="export-label">WAV</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm header-export"
+            onClick={onExportMp3}
+            disabled={exporting}
+            aria-label="Export MP3"
+            title="Bounce MP3"
+          >
+            <Icon name="download" size={12} />
+            <span className="export-label">MP3</span>
           </button>
           <button
             type="button"

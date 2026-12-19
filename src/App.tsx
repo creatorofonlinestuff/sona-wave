@@ -6,7 +6,8 @@ import {
   SonaEngine,
   SynthParams,
 } from './lib/audio/engine';
-import { ExportTarget, renderArrangementWav } from './lib/audio/offline';
+import { StudioExport, renderArrangementPcm, renderArrangementWav } from './lib/audio/offline';
+import { encodeMp3 } from './lib/audio/mp3';
 import { downloadBlob, slugify } from './lib/download';
 import {
   Chord,
@@ -33,6 +34,7 @@ import {
 import { CommandAction, CommandPalette } from './components/CommandPalette';
 import { HarmonyPanel } from './components/HarmonyPanel';
 import { MasteringPanel } from './components/MasteringPanel';
+import { MathLab } from './components/MathLab';
 import { MicPanel } from './components/MicPanel';
 import { ProducerPanel } from './components/ProducerPanel';
 import { SequencerPanel } from './components/SequencerPanel';
@@ -110,7 +112,7 @@ export default function App() {
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const [leftAnalyser, setLeftAnalyser] = useState<AnalyserNode | null>(null);
   const [rightAnalyser, setRightAnalyser] = useState<AnalyserNode | null>(null);
-  const [exporting, setExporting] = useState<ExportTarget | 'midi' | null>(null);
+  const [exporting, setExporting] = useState<StudioExport | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [engineSource, setEngineSource] = useState<'go' | 'fallback'>('fallback');
 
@@ -120,6 +122,7 @@ export default function App() {
   const arrangementRef = useRef(arrangement);
   arrangementRef.current = arrangement;
   const firstArrangementEffect = useRef(true);
+  const skipNextArrangementSync = useRef(false);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -216,6 +219,10 @@ export default function App() {
   useEffect(() => {
     if (firstArrangementEffect.current) {
       firstArrangementEffect.current = false;
+      return;
+    }
+    if (skipNextArrangementSync.current) {
+      skipNextArrangementSync.current = false;
       return;
     }
     setArrangement((previous) =>
@@ -373,6 +380,19 @@ export default function App() {
     return tones;
   }, [auditionTones, playing, currentStep, arrangement.progression]);
 
+  const applyMathArrangement = useCallback(
+    (next: Arrangement) => {
+      skipNextArrangementSync.current = true;
+      setScaleId(next.scaleId);
+      setRootMidi(next.rootMidi);
+      setLockedProgression(next.progression);
+      setSelectedChordIndex(0);
+      setArrangement(next);
+      notify(`${next.title} loaded into the sequencer`);
+    },
+    [notify],
+  );
+
   const toggleDrum = useCallback((row: keyof DrumPattern, step: number) => {
     setArrangement((previous) => ({
       ...previous,
@@ -420,7 +440,7 @@ export default function App() {
   }, []);
 
   const handleExport = useCallback(
-    async (target: ExportTarget | 'midi') => {
+    async (target: StudioExport) => {
       setExporting(target);
       try {
         if (target === 'midi') {
@@ -429,11 +449,21 @@ export default function App() {
             new Blob([bytes], { type: 'audio/midi' }),
             `sonawave-${slugify(arrangement.title)}.mid`,
           );
+        } else if (target === 'mp3') {
+          const pcm = await renderArrangementPcm(arrangement, 'master', 4);
+          const blob = await encodeMp3(pcm);
+          downloadBlob(blob, `sonawave-${slugify(arrangement.title)}.mp3`);
         } else {
           const blob = await renderArrangementWav(arrangement, target, 4);
           downloadBlob(blob, `sonawave-${slugify(arrangement.title)}-${target}.wav`);
         }
-        notify(target === 'midi' ? 'Multi-track MIDI exported' : 'WAV bounce ready');
+        notify(
+          target === 'midi'
+            ? 'Multi-track MIDI exported'
+            : target === 'mp3'
+              ? 'MP3 bounce ready'
+              : 'WAV bounce ready',
+        );
       } catch (error) {
         notify(error instanceof Error ? error.message : 'Export failed');
       } finally {
@@ -494,6 +524,7 @@ export default function App() {
     },
     { id: 'regen', label: 'Regenerate progression', hint: 'Harmony', icon: 'refresh', run: regenerate },
     { id: 'export-wav', label: 'Bounce master WAV', hint: 'Export', icon: 'fileAudio', run: () => void handleExport('master') },
+    { id: 'export-mp3', label: 'Bounce MP3', hint: 'Export', icon: 'fileAudio', run: () => void handleExport('mp3') },
     { id: 'export-midi', label: 'Export multi-track MIDI', hint: 'Export', icon: 'fileMidi', run: () => void handleExport('midi') },
     ...VIBE_PRESETS.map((preset, index) => ({
       id: `preset-${preset.id}`,
@@ -517,6 +548,7 @@ export default function App() {
         onToggleTransport={() => void toggleTransport()}
         onOpenPalette={() => setPaletteOpen(true)}
         onExportWav={() => void handleExport('master')}
+        onExportMp3={() => void handleExport('mp3')}
         onExportMidi={() => void handleExport('midi')}
         onOpenAnalyzer={openAnalyzer}
         exporting={exporting !== null}
@@ -611,6 +643,10 @@ export default function App() {
             exporting={exporting !== null}
           />
 
+          {mode === 'producer' ? (
+            <MathLab className="span-7" onApply={applyMathArrangement} />
+          ) : null}
+
           {mode === 'mastering' ? (
             <MasteringPanel
               className="span-12"
@@ -628,7 +664,9 @@ export default function App() {
             />
           ) : null}
 
-          {mode !== 'sketch' ? <MicPanel className="span-12" theme={theme} /> : null}
+          {mode !== 'sketch' ? (
+            <MicPanel className={mode === 'producer' ? 'span-5' : 'span-12'} theme={theme} />
+          ) : null}
         </div>
       </main>
 

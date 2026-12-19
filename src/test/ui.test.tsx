@@ -25,6 +25,7 @@ describe('adaptive studio UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Producer' }));
     expect(screen.getByRole('heading', { name: /Multi-Track Sequencer/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Mic Tuner/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Math Music Maker/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Mastering' }));
     expect(screen.getByRole('heading', { name: /Mastering Rack/i })).toBeInTheDocument();

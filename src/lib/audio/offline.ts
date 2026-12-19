@@ -3,6 +3,7 @@ import { encodeWav } from '../wav';
 import { clamp } from '../random';
 
 export type ExportTarget = 'master' | 'drums' | 'bass' | 'chords' | 'melody';
+export type StudioExport = ExportTarget | 'midi' | 'mp3';
 
 function createNoise(ctx: BaseAudioContext): AudioBuffer {
   const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
@@ -209,11 +210,17 @@ export function arrangementLengthSeconds(arrangement: Arrangement, bars = 4): nu
   return (60 / arrangement.bpm) * 4 * bars;
 }
 
-export async function renderArrangementWav(
+export interface RenderedPcm {
+  left: Float32Array;
+  right: Float32Array;
+  sampleRate: number;
+}
+
+export async function renderArrangementPcm(
   arrangement: Arrangement,
   target: ExportTarget = 'master',
   bars = 4,
-): Promise<Blob> {
+): Promise<RenderedPcm> {
   const OfflineCtor =
     typeof window !== 'undefined'
       ? window.OfflineAudioContext ??
@@ -257,5 +264,14 @@ export async function renderArrangementWav(
 
   const rendered = await ctx.startRendering();
   const [left, right] = normalize(rendered);
-  return new Blob([encodeWav([left, right], sampleRate)], { type: 'audio/wav' });
+  return { left, right, sampleRate };
+}
+
+export async function renderArrangementWav(
+  arrangement: Arrangement,
+  target: ExportTarget = 'master',
+  bars = 4,
+): Promise<Blob> {
+  const pcm = await renderArrangementPcm(arrangement, target, bars);
+  return new Blob([encodeWav([pcm.left, pcm.right], pcm.sampleRate)], { type: 'audio/wav' });
 }

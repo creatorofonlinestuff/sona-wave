@@ -1,6 +1,6 @@
 import { CSSProperties, useEffect, useRef } from 'react';
 import { MasterParams } from '../lib/audio/engine';
-import { ExportTarget } from '../lib/audio/offline';
+import { ExportTarget, StudioExport } from '../lib/audio/offline';
 import { Icon } from './Icon';
 import { Readout, Theme } from './ui';
 import { Goniometer, LevelMeter, LufsDisplay, RoughnessMeter, Waterfall } from './Visualizers';
@@ -75,8 +75,8 @@ export function MasteringPanel({
   sampleRate: number;
   theme: Theme;
   getGainReduction: () => number;
-  onExport: (target: ExportTarget | 'midi') => void;
-  exporting: ExportTarget | 'midi' | null;
+  onExport: (target: StudioExport) => void;
+  exporting: StudioExport | null;
   roughFreqs: number[];
 }) {
   return (
@@ -188,6 +188,16 @@ export function MasteringPanel({
         >
           <Icon name="fileAudio" size={13} />
           {exporting === 'master' ? 'Rendering…' : 'Bounce master WAV'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => onExport('mp3')}
+          disabled={exporting !== null}
+          title="192 kbps MP3 via lamejs"
+        >
+          <Icon name="download" size={13} />
+          {exporting === 'mp3' ? 'Encoding…' : 'MP3'}
         </button>
         {(['drums', 'bass', 'chords', 'melody'] as ExportTarget[]).map((target) => (
           <button

@@ -1526,6 +1526,37 @@ select:focus,
   color: var(--text-tertiary);
 }
 
+.math-details {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.math-details summary {
+  cursor: pointer;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.math-details summary:hover {
+  color: var(--accent-primary);
+}
+
+.math-formula {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-inset);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--accent-warm);
+  overflow-wrap: anywhere;
+}
+
 .critic-list {
   display: flex;
   flex-direction: column;
