@@ -3,7 +3,7 @@ import { JugalbandiAnswer, JugalbandiMode } from '../lib/jugalbandi';
 import { TrackNote } from '../lib/producer';
 import { swaraToken } from '../lib/notation';
 import { Badge, Tabs, TabsContent, TabsList, TabsTrigger, ToggleGroup, ToggleGroupItem } from './kit';
-import { Icon } from './Icon';
+import { Layers, Mic, Play, Sparkles, X } from 'lucide-react';
 
 function groupByStep(notes: TrackNote[]): Map<number, TrackNote[]> {
   const grouped = new Map<number, TrackNote[]>();
@@ -126,10 +126,10 @@ export function JugalbandiPanel({
           aria-pressed={armed}
           onClick={onArmToggle}
         >
-          <Icon name="mic" size={12} /> {armed ? 'Listening… stop' : 'Arm 4-bar call'}
+          <Mic size={12} /> {armed ? 'Listening… stop' : 'Arm 4-bar call'}
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClear} disabled={call.length === 0}>
-          <Icon name="x" size={12} /> Clear
+          <X size={12} /> Clear
         </button>
         <ToggleGroup
           type="single"
@@ -173,13 +173,13 @@ export function JugalbandiPanel({
 
       <div className="btn-row" style={{ marginTop: 10 }}>
         <button type="button" className="btn btn-primary btn-sm" onClick={onGenerate} disabled={armed}>
-          <Icon name="sparkles" size={12} /> {mode === 'tihai' ? 'Compose tihai' : 'Improvise answer'}
+          <Sparkles size={12} /> {mode === 'tihai' ? 'Compose tihai' : 'Improvise answer'}
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onPlay} disabled={!answer}>
-          <Icon name="play" size={12} /> Hear answer
+          <Play size={12} /> Hear answer
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onCommit} disabled={!answer}>
-          <Icon name="layers" size={12} /> Send to melody lane
+          <Layers size={12} /> Send to melody lane
         </button>
       </div>
       {answer ? (

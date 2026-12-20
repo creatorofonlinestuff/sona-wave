@@ -1,6 +1,6 @@
 import { NotationCard, renderStaffSvg, renderSwaraSvg, renderTabSvg } from '../lib/notation';
 import { Badge, Tabs, TabsContent, TabsList, TabsTrigger } from './kit';
-import { Icon } from './Icon';
+import { Download, Printer } from 'lucide-react';
 
 export function StemExportPanel({
   className,
@@ -39,7 +39,7 @@ export function StemExportPanel({
           disabled={exporting !== null}
           onClick={() => onExport('wav')}
         >
-          <Icon name="download" size={12} />
+          <Download size={12} />
           {exporting === 'wav' ? 'Rendering…' : 'WAV stem pack (.zip)'}
         </button>
         <button
@@ -48,11 +48,11 @@ export function StemExportPanel({
           disabled={exporting !== null}
           onClick={() => onExport('flac')}
         >
-          <Icon name="download" size={12} />
+          <Download size={12} />
           {exporting === 'flac' ? 'Rendering…' : 'FLAC stem pack (.zip)'}
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.print()}>
-          <Icon name="fileAudio" size={12} /> Print notation
+          <Printer size={12} /> Print notation
         </button>
       </div>
 

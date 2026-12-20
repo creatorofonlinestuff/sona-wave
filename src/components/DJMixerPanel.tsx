@@ -8,7 +8,7 @@ import {
   describeDeck,
 } from '../lib/djMixer';
 import { Badge, Slider, Tabs, TabsContent, TabsList, TabsTrigger, ToggleGroup, ToggleGroupItem } from './kit';
-import { Icon } from './Icon';
+import { Play, RotateCcw, Sparkles, Square } from 'lucide-react';
 import { Theme } from './ui';
 import { Goniometer, LufsDisplay, Scope } from './Visualizers';
 
@@ -139,7 +139,7 @@ export function DJMixerPanel({
             <ToggleGroupItem value="linear">Linear</ToggleGroupItem>
           </ToggleGroup>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onSwap}>
-            <Icon name="refresh" size={12} /> Swap decks
+            <RotateCcw size={12} /> Swap decks
           </button>
         </div>
       </div>
@@ -159,7 +159,7 @@ export function DJMixerPanel({
                 <span className="spacer" />
                 {deck === 'B' ? (
                   <button type="button" className="btn btn-ghost btn-sm" onClick={onRegenerateB}>
-                    <Icon name="sparkles" size={12} /> Variation
+                    <Sparkles size={12} /> Variation
                   </button>
                 ) : null}
                 <button
@@ -168,7 +168,7 @@ export function DJMixerPanel({
                   aria-pressed={playing[deck]}
                   onClick={() => onToggleDeck(deck)}
                 >
-                  <Icon name={playing[deck] ? 'stop' : 'play'} size={12} />
+                  {playing[deck] ? <Square size={12} /> : <Play size={12} />}
                   {playing[deck] ? 'Playing' : 'Audition'}
                 </button>
               </div>
