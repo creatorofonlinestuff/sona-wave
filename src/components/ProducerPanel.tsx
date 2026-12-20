@@ -21,6 +21,9 @@ export function ProducerPanel({
   onExportWav,
   onExportMidi,
   exporting,
+  onReharmonize,
+  onCounterMelody,
+  onHumanize,
 }: {
   className?: string;
   vibe: string;
@@ -32,6 +35,9 @@ export function ProducerPanel({
   onExportWav: () => void;
   onExportMidi: () => void;
   exporting: boolean;
+  onReharmonize?: () => void;
+  onCounterMelody?: () => void;
+  onHumanize?: () => void;
 }) {
   const rows: { label: string; active: (step: number) => boolean; warm?: boolean }[] = [
     { label: 'Chords', active: (step) => arrangement.chords.some((note) => note.step === step) },
@@ -102,6 +108,27 @@ export function ProducerPanel({
             </div>
           );
         })}
+      </div>
+
+      <div className="btn-row" style={{ marginTop: 8 }}>
+        {onReharmonize ? (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onReharmonize}>
+            <Icon name="refresh" size={12} />
+            Reharmonize
+          </button>
+        ) : null}
+        {onCounterMelody ? (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onCounterMelody}>
+            <Icon name="layers" size={12} />
+            Counter-melody
+          </button>
+        ) : null}
+        {onHumanize ? (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onHumanize}>
+            <Icon name="activity" size={12} />
+            Humanize
+          </button>
+        ) : null}
       </div>
 
       <hr className="divider divider--dashed" />

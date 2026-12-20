@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 
 export type Theme = 'light' | 'dark';
-export type StudioMode = 'sketch' | 'producer' | 'mastering';
+export type StudioMode = 'sketch' | 'producer' | 'instruments' | 'mastering';
 
 export function Slider({
   label,

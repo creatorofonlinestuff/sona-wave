@@ -1,9 +1,12 @@
+import type { CSSProperties } from 'react';
 import { Icon } from './Icon';
+import { SonaWaveLogo } from './SonaWaveLogo';
 import { StudioMode, Theme } from './ui';
 
-const MODES: { value: StudioMode; label: string; icon: 'music' | 'layers' | 'gauge' }[] = [
+const MODES: { value: StudioMode; label: string; icon: 'music' | 'layers' | 'keyboard' | 'gauge' }[] = [
   { value: 'sketch', label: 'Sketch', icon: 'music' },
   { value: 'producer', label: 'Producer', icon: 'layers' },
+  { value: 'instruments', label: 'Instruments', icon: 'keyboard' },
   { value: 'mastering', label: 'Mastering', icon: 'gauge' },
 ];
 
@@ -20,6 +23,12 @@ export function StudioHeader({
   onExportMidi,
   onOpenAnalyzer,
   exporting,
+  logoSignal,
+  onOpenPaletteStudio,
+  ambientOn,
+  onToggleAmbient,
+  ambientLevel,
+  onAmbientLevelChange,
 }: {
   theme: Theme;
   onToggleTheme: () => void;
@@ -33,12 +42,18 @@ export function StudioHeader({
   onExportMidi: () => void;
   onOpenAnalyzer: () => void;
   exporting: boolean;
+  logoSignal: { analyser: AnalyserNode | null; ratio: number; tempo: number; tonic: number };
+  onOpenPaletteStudio: () => void;
+  ambientOn: boolean;
+  onToggleAmbient: () => void;
+  ambientLevel: number;
+  onAmbientLevelChange: (value: number) => void;
 }) {
   return (
     <header className="studio-header">
       <div className="brand">
         <span className="brand-mark">
-          <Icon name="waves" size={17} />
+          <SonaWaveLogo {...logoSignal} />
         </span>
         <span className="brand-name">
           Sona<em>Wave</em>
@@ -106,7 +121,41 @@ export function StudioHeader({
             <Icon name="mic" size={12} />
             <span className="export-label">Mic / MP3</span>
           </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onOpenPaletteStudio}
+            aria-label="Open palette studio"
+            title="Palette Studio"
+          >
+            <Icon name="palette" />
+          </button>
         </div>
+
+        <button
+          type="button"
+          className={`icon-btn${ambientOn ? ' is-on' : ''}`}
+          onClick={onToggleAmbient}
+          aria-pressed={ambientOn}
+          aria-label="Ambient tanpura bed"
+          title="Ambient tanpura bed"
+        >
+          <Icon name="volume" />
+        </button>
+        {ambientOn ? (
+          <input
+            className="header-ambient-range"
+            type="range"
+            min={-36}
+            max={-18}
+            step={1}
+            value={ambientLevel}
+            aria-label="Ambient bed level"
+            onChange={(event) => onAmbientLevelChange(Number(event.target.value))}
+            style={{ '--fill': `${((ambientLevel + 36) / 18) * 100}%` } as CSSProperties}
+          />
+        ) : null}
+
         <button
           type="button"
           className="cmd-trigger"

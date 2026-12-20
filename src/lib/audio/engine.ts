@@ -1,4 +1,5 @@
 import { TuningConfig, buildTuningConfig, frequencyForMidi } from '../tuning';
+import { karplusStrong } from './karplus';
 
 export type WaveName = 'sine' | 'triangle' | 'sawtooth' | 'square' | 'custom';
 export type FilterKind = 'lowpass' | 'highpass';
@@ -152,6 +153,9 @@ export class SonaEngine {
   private voices = new Map<number, Voice>();
   private scheduledVoices = new Set<Voice>();
   private tuning: TuningConfig = buildTuningConfig(60, '12-TET');
+  private drone: { oscillators: OscillatorNode[]; gain: GainNode; multipliers: number[] } | null = null;
+  private droneLevelDb = -30;
+  private droneDucked = false;
 
   isReady(): boolean {
     return this.ctx !== null;
@@ -167,6 +171,133 @@ export class SonaEngine {
 
   currentTime(): number {
     return this.ctx?.currentTime ?? 0;
+  }
+
+  getBaseLatency(): number {
+    return this.ctx?.baseLatency ?? 0;
+  }
+
+  hasDrone(): boolean {
+    return this.drone !== null;
+  }
+
+  startDrone(midi: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.mixBus || this.drone) return;
+    const gain = ctx.createGain();
+    gain.gain.value = this.droneGainValue();
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1050;
+    filter.Q.value = 0.4;
+
+    const multipliers = [1, 1.5, 2, 2.5];
+    const levels = [0.5, 0.2, 0.12, 0.05];
+    const oscillators = multipliers.map((multiplier, index) => {
+      const osc = ctx.createOscillator();
+      osc.type = index === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = frequencyForMidi(midi, this.tuning) * multiplier;
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.value = levels[index];
+      osc.connect(voiceGain).connect(filter);
+      osc.start();
+      return osc;
+    });
+
+    filter.connect(gain).connect(this.mixBus);
+    this.drone = { oscillators, gain, multipliers };
+  }
+
+  setDroneTonic(midi: number): void {
+    if (!this.drone || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.drone.oscillators.forEach((osc, index) => {
+      osc.frequency.setTargetAtTime(
+        frequencyForMidi(midi, this.tuning) * this.drone!.multipliers[index],
+        now,
+        0.06,
+      );
+    });
+  }
+
+  setDroneLevel(db: number): void {
+    this.droneLevelDb = db;
+    this.applyDroneGain();
+  }
+
+  setDroneDucked(ducked: boolean): void {
+    this.droneDucked = ducked;
+    this.applyDroneGain();
+  }
+
+  stopDrone(): void {
+    if (!this.drone) return;
+    this.drone.oscillators.forEach((osc) => {
+      try {
+        osc.stop();
+      } catch {
+        /* already stopped */
+      }
+      osc.disconnect();
+    });
+    this.drone.gain.disconnect();
+    this.drone = null;
+  }
+
+  private droneGainValue(): number {
+    const db = this.droneLevelDb + (this.droneDucked ? -12 : 0);
+    return Math.pow(10, db / 20);
+  }
+
+  private applyDroneGain(): void {
+    if (!this.drone || !this.ctx) return;
+    this.drone.gain.gain.setTargetAtTime(this.droneGainValue(), this.ctx.currentTime, 0.08);
+  }
+
+  pluckString(midi: number, velocity = 0.8, when?: number, cents = 0): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.voiceBus) return;
+    const start = Math.max(ctx.currentTime, when ?? ctx.currentTime);
+    const frequency = frequencyForMidi(midi, this.tuning) * Math.pow(2, cents / 1200);
+    const samples = karplusStrong({
+      frequency,
+      sampleRate: ctx.sampleRate,
+      duration: 2.4,
+      damping: 0.996,
+      brightness: 0.48,
+      pickPosition: 0.18,
+      seed: Math.round(frequency * 10) || 1,
+    });
+    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    buffer.copyToChannel(samples, 0);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 5200;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0.05, Math.min(1, velocity)) * 0.8;
+    source.connect(filter).connect(gain).connect(this.voiceBus);
+    source.start(start);
+  }
+
+  playChime(midi: number, velocity = 0.5): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.voiceBus) return;
+    const now = ctx.currentTime;
+    const frequency = frequencyForMidi(midi, this.tuning);
+    [1, 2.01, 3.98].forEach((multiplier, index) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = frequency * multiplier;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(velocity * [0.12, 0.05, 0.02][index], now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65 + index * 0.18);
+      osc.connect(gain).connect(this.voiceBus!);
+      osc.start(now);
+      osc.stop(now + 1.2);
+    });
   }
 
   getState(): 'idle' | 'running' | 'suspended' | 'closed' {

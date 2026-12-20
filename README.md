@@ -17,6 +17,11 @@ SonaWave runs entirely in the browser with the native Web Audio API and Canvas. 
 | **Harmony & raga** | Western modes (Major, Dorian, Mixolydian, Harmonic Minor, Natural Minor, Melodic Minor, Lydian) and Indian ragas (Yaman, Bhairav, Kafi, Bhairavi, Charukeshi, Kirwani), 12-TET and 22-Shruti just-intonation telemetry, Z12 pitch-class algebra, Thaat / Melakarta identification, interval-class vectors, voice-led progressions, Swara labels and a harmonic tension arc. |
 | **Synth** | Polyphonic dual-oscillator voice tuned from the 22-Shruti ratio table in JI mode, 16 Fourier harmonic drawbars, ADSR, resonant low/high-pass filter, chorus and algorithmic reverb, plus a two-octave playable keyboard with note, Swara and QWERTY labels. |
 | **Sequencer** | 16-step drum, bass, chord and melody lanes that are all click-editable with pitch nudge, velocity and gate controls, procedural kick/snare/hat/tabla, swing, tempo and six genre presets. Sample-accurate lookahead scheduling keeps every track locked to the Web Audio clock. |
+| **Instruments** | Two-octave piano with sustain and record-to-sequencer, a 24-fret Karplus-Strong guitar with alternate tunings, chord voicing search and 18 ms strum rake, and a 12-pad drum/tabla surface with Teental, Jhaptal, Rupak and Keherwa cycles. |
+| **Palette Studio** | Five curated musician palettes plus an OKLCH AI palette synthesizer and "Sync to music"; every colour is WCAG contrast-clamped and applied through semantic CSS variables. |
+| **Music Check & IT** | Harmonic/voice-leading audit, singability, LUFS/true peak/phase/crest/spectral-balance advice, plus Web Audio/MIDI/storage/API diagnostics with a one-click repair. |
+| **Discovery** | MusicBrainz artist lookup, Web MIDI hardware input and a Z12 chord/scale encyclopedia. |
+| **Identity** | A phase-modulated harmonic logo, an opt-in ambient tanpura bed (-36 to -18 dB with automatic ducking) and toggleable UI chimes. |
 | **Math Music Maker** | Procedural motifs from a Markov transition matrix, Euclidean rhythms, the logistic map, an L-system grammar and golden-ratio / Fibonacci spacing - each with a "How this is calculated" breakdown. |
 | **AI co-producer** | A deterministic music-theory engine turns a mood prompt into a four-part arrangement with humanised timing and velocity. The critic suggests secondary dominants, tritone substitutions and modal interchange with A/B auditioning. |
 | **Psychoacoustics** | Plomp-Levelt critical-band roughness, stereo goniometer, FFT waterfall spectrogram and harmonic tension readings. |
@@ -89,14 +94,19 @@ src/
   lib/
     harmony.ts         scales, ragas, chords, Neo-Riemannian, voice leading, roughness
     tuning.ts          Z12 algebra, 22-Shruti table, Swara/Thaat/Melakarta mapping
-    producer.ts        mood-to-arrangement composer and MIDI track builder
+    palette.ts         OKLCH synthesis, curated palettes, WCAG contrast clamping
+    guitar.ts          tunings, fretboard model and chord-voicing search
+    producer.ts        mood-to-arrangement composer, helpers and MIDI track builder
     mathMusic.ts       Markov, Euclidean, logistic, L-system, golden models
-    analysis.ts        FFT, chroma key detection, BPM, spectrum
+    analysis.ts        FFT, chroma key detection, BPM, cents offset, spectrum
+    musicCheck.ts      harmony, melody, mix and spectral audit rules
+    itCheck.ts         Web Audio, MIDI, storage, API and transport diagnostics
     lufs.ts            gated K-weighted loudness
     wav.ts / midi.ts   pure binary encoders with pitch-bend support
     persistence.ts     versioned self-healing storage with migration chains
     audio/
-      engine.ts        microtonal Web Audio graph and procedural instruments
+      engine.ts        microtonal Web Audio graph, drones, guitar and percussion
+      karplus.ts       Karplus-Strong waveguide string model
       scheduler.ts     sample-accurate lookahead transport
       offline.ts       OfflineAudioContext bounce and stem rendering
       mp3.ts           lazy-loaded lamejs MP3 encoding
@@ -149,7 +159,11 @@ The suite covers the pure engines rather than snapshots:
 - LUFS gating, YIN pitch detection, chroma key / BPM estimation
 - Math Music Maker primitives and deterministic arrangements
 - MP3 encoding through lamejs
-- Safe-store corruption recovery and schema migration
+- Karplus-Strong plucked-string pitch and decay
+- OKLCH palette conversion and WCAG contrast clamping
+- Music Check harmonic, melodic and mix rules
+- Studio IT diagnostics and storage health
+- Safe-store corruption recovery, schema migration and multi-version migration chains
 - Adaptive UI: theme switching, mode morphing, palette shortcuts, sequencer editing
 
 ```bash

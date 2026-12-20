@@ -7,7 +7,9 @@ returns a four-part arrangement, and an optional gateway key can enrich it.
 from http.server import BaseHTTPRequestHandler
 import hashlib
 import json
+import os
 import random
+import urllib.request
 
 SCALES = {
     "major": [0, 2, 4, 5, 7, 9, 11],
@@ -132,6 +134,47 @@ def build(mood: str):
     }
 
 
+def ai_enhance(mood: str, base: dict) -> dict:
+    """Optionally enrich the deterministic sketch with Gemini when a key exists."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        base["ai"] = "algorithmic-fallback"
+        return base
+
+    prompt = (
+        "You are a music arranger. Given this mood, return ONLY a JSON object with keys "
+        "'title' (short evocative title), 'energyArc' (one sentence) and 'productionNotes' "
+        "(two short sentences). Mood: " + mood + ". Current sketch: " + base["title"] + "."
+    )
+    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-2.0-flash:generateContent?key=" + key
+    )
+    try:
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=8) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        text = data["candidates"][0]["content"]["parts"][0]["text"]
+        start, end = text.find("{"), text.rfind("}")
+        if start >= 0 and end > start:
+            extra = json.loads(text[start : end + 1])
+            base["title"] = str(extra.get("title") or base["title"])
+            base["energyArc"] = str(extra.get("energyArc") or "")
+            base["productionNotes"] = str(extra.get("productionNotes") or "")
+            base["ai"] = "gemini"
+            return base
+    except Exception:
+        pass
+
+    base["ai"] = "algorithmic-fallback"
+    return base
+
+
 class handler(BaseHTTPRequestHandler):
     def _send(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
@@ -152,4 +195,4 @@ class handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             payload = {}
         mood = str(payload.get("mood") or "melancholic late-night Himalayan rain lo-fi")
-        self._send(build(mood))
+        self._send(ai_enhance(mood, build(mood)))

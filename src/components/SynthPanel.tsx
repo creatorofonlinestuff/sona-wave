@@ -35,6 +35,10 @@ export function SynthPanel({
   onPanic,
   compact,
   keyboardEnabled,
+  sustain,
+  onToggleSustain,
+  recording,
+  onToggleRecording,
 }: {
   className?: string;
   params: SynthParams;
@@ -53,6 +57,10 @@ export function SynthPanel({
   onPanic: () => void;
   compact?: boolean;
   keyboardEnabled?: boolean;
+  sustain?: boolean;
+  onToggleSustain?: () => void;
+  recording?: boolean;
+  onToggleRecording?: () => void;
 }) {
   const usesCustomWave = params.waveA === 'custom' || params.waveB === 'custom';
 
@@ -182,6 +190,34 @@ export function SynthPanel({
         onNoteOff={onNoteOff}
         enabled={keyboardEnabled ?? true}
       />
+
+      {onToggleSustain || onToggleRecording ? (
+        <div className="btn-row" style={{ marginTop: 10 }}>
+          {onToggleSustain ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${sustain ? 'btn-soft' : 'btn-ghost'}`}
+              aria-pressed={sustain}
+              onClick={onToggleSustain}
+            >
+              <Icon name="waves" size={12} />
+              Sustain
+              <kbd>Space</kbd>
+            </button>
+          ) : null}
+          {onToggleRecording ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${recording ? 'btn-primary' : 'btn-ghost'}`}
+              aria-pressed={recording}
+              onClick={onToggleRecording}
+            >
+              <span className={`rec-dot${recording ? ' is-on' : ''}`} />
+              {recording ? 'Recording to sequencer' : 'Record to sequencer'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

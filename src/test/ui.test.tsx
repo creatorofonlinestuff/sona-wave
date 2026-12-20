@@ -66,6 +66,23 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('button', { name: /Analyze microphone or audio file/i })).toBeInTheDocument();
   });
 
+  it('opens the instruments workspace with guitar, percussion and discovery', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Instruments' }));
+    expect(screen.getByRole('heading', { name: /Guitar & Fretboard/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Drum & Tala Pads/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Music Library & Hardware/i })).toBeInTheDocument();
+  });
+
+  it('applies a curated palette from the palette studio', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Open palette studio/i }));
+    expect(screen.getByRole('dialog', { name: /Palette studio/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Midnight Studio Ink/i }));
+    expect(document.documentElement.style.getPropertyValue('--bg-canvas')).toBeTruthy();
+    expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
   it('switches into 22-Shruti tuning mode', () => {
     render(<App />);
     const toggle = screen.getByRole('button', { name: '22-Shruti JI' });

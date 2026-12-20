@@ -245,8 +245,9 @@ export function averageSpectrum(
   sampleRate: number,
   bands = 48,
 ): number[] {
-  const size = 4096;
-  if (samples.length < size || sampleRate <= 0) return new Array(bands).fill(0);
+  const size =
+    samples.length >= 4096 ? 4096 : samples.length >= 2048 ? 2048 : samples.length >= 1024 ? 1024 : 0;
+  if (size === 0 || sampleRate <= 0) return new Array(bands).fill(0);
   const frames = Math.min(48, Math.floor(samples.length / size));
   const spectrum = new Float64Array(size / 2);
   const window = new Float64Array(size);

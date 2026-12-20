@@ -196,6 +196,61 @@ Swing alternates `Δt * (1 + swing)` and `Δt * (1 - swing)`. Every voice is sch
 
 Code: `src/lib/audio/scheduler.ts`, `src/lib/audio/engine.ts`.
 
-## 13. Determinism and verification
+## 13. OKLCH palette synthesis
+
+Palettes are generated in OKLCH (perceptually uniform lightness L, chroma C, hue H) and converted to sRGB through OKLab -> LMS -> linear sRGB -> gamma encoding. Every foreground is contrast-clamped:
+
+```
+contrast = (L_lighter + 0.05) / (L_darker + 0.05)      (WCAG 2.x)
+ensureContrast: adjust L by +/-0.02 until contrast >= target
+```
+
+"Sync to music" maps the tonic and tempo into a seed:
+
+```
+hue    = (tonicPc * 30 + 35) mod 360
+accent = (hue + 150) mod 360
+mode   = bpm < 90 ? dark : light
+energy = clamp(brightness, 0.25, 1)
+```
+
+Code: `src/lib/palette.ts` (`oklchToRgb`, `contrastRatio`, `ensureContrast`, `synthesizePalette`, `syncPaletteToMusic`).
+
+## 14. Karplus-Strong plucked string
+
+```
+delay        = sampleRate / frequency
+size + frac  = delay
+excitation[n] = noise[n] - noise[n - pickDelay]
+read          = (1 - frac) * line[i] + frac * line[i + 1]
+filtered      = brightness * read + (1 - brightness) * previous
+line[i]       = filtered * damping
+```
+
+The fractional read gives microtonal pitch accuracy; the pick-position comb shapes the spectrum; the one-pole loop filter and damping control decay. Code: `src/lib/audio/karplus.ts`.
+
+## 15. Music Check rules
+
+```
+Parallel perfect intervals: two voices move in the same direction while
+  interval class stays 0 (octave) or 7 (fifth).
+
+Low-interval mud: interval class in {1,2,3,4} with the lower note < E3 (52).
+
+Melodic span:      max(pitch) - min(pitch)
+Leap-to-step ratio: count(|Δ| >= 5) / count(0 < |Δ| < 5)
+
+Phase correlation: Pearson r between left and right windows in [-1, 1].
+Crest factor:      truePeakDb - integratedLufs.
+Band shares:       sub / low / mid / presence / air energy, normalized.
+```
+
+Code: `src/lib/musicCheck.ts`.
+
+## 16. Studio IT diagnostics
+
+A disposable localStorage key is written, read back and removed to prove storage health. Audio state, reported sample rate, `baseLatency`, Web MIDI support, network status, transport activity and API reachability are classified as ok / info / warn / fail with a plain-language fix. Code: `src/lib/itCheck.ts`.
+
+## 17. Determinism and verification
 
 All randomness flows through a seeded `mulberry32` generator, so the same seed, model and parameters always produce the same arrangement. The Vitest suite covers pitch-class algebra, Shruti ratios, Thaat/Melakarta anchors, Roman analysis, Neo-Riemannian moves, minimal voicing, WAV/MIDI bytes (including pitch bend), LUFS, YIN pitch, key/BPM analysis, scheduler lookahead, migrations, and the adaptive UI.

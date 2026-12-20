@@ -5,8 +5,10 @@ import {
   ScaleDef,
   generateProgression,
   getScale,
+  neoRiemannian,
   scaleMidi,
   suggestHarmonicUpgrades,
+  upgradeChord,
 } from './harmony';
 import { clamp, hashString, mulberry32 } from './random';
 import { MidiTrack } from './midi';
@@ -432,4 +434,96 @@ export function arrangementToMidiTracks(
 
 export function activeSteps(notes: TrackNote[]): Set<number> {
   return new Set(notes.map((note) => note.step));
+}
+
+export function reharmonizeArrangement(arrangement: Arrangement, seed = 1): Arrangement {
+  const rng = mulberry32(hashString(`reharm:${arrangement.title}:${arrangement.rootMidi}:${seed}`));
+  const scale = getScale(arrangement.scaleId);
+  const progression = arrangement.progression.map((chord, index) => {
+    if (index === 0) return chord;
+    const previous = arrangement.progression[index - 1].notes;
+    const candidates: Chord[] = [];
+    for (const op of ['P', 'L', 'R'] as const) {
+      const transformed = neoRiemannian(chord, op, scale, arrangement.rootMidi);
+      if (transformed) candidates.push(transformed);
+    }
+    candidates.push(
+      upgradeChord(chord, previous, rng() < 0.5 ? '7th' : '9th', scale, arrangement.rootMidi),
+    );
+    return candidates[Math.floor(rng() * candidates.length)] ?? chord;
+  });
+
+  return {
+    ...arrangement,
+    progression,
+    chords: progression.flatMap((chord, index) =>
+      chord.notes.map((midi) => ({
+        step: index * 4,
+        midi,
+        length: 4,
+        velocity: 72,
+        offset: 0,
+      })),
+    ),
+    title: `${arrangement.title} · Reharm`,
+  };
+}
+
+export function addCounterMelody(arrangement: Arrangement, seed = 1): Arrangement {
+  const rng = mulberry32(
+    hashString(`counter:${arrangement.title}:${arrangement.melody.length}:${seed}`),
+  );
+  const mainAverage =
+    arrangement.melody.reduce((sum, note) => sum + note.midi, 0) /
+    Math.max(1, arrangement.melody.length);
+  const counter: TrackNote[] = [];
+  for (let step = 0; step < 16; step += 2) {
+    const chord = arrangement.progression[Math.min(arrangement.progression.length - 1, Math.floor(step / 4))];
+    const anchor = arrangement.melody.find((note) => note.step === step);
+    const contrary = anchor && anchor.midi > mainAverage ? -1 : 1;
+    const tone = chord.notes[Math.floor(rng() * chord.notes.length)] - 12 + contrary;
+    counter.push({
+      step,
+      midi: tone,
+      length: 2,
+      velocity: 52 + Math.floor(rng() * 18),
+      offset: (rng() - 0.5) * 0.03,
+    });
+  }
+  return {
+    ...arrangement,
+    melody: [...arrangement.melody, ...counter].sort((a, b) => a.step - b.step),
+    title: `${arrangement.title} · Counter`,
+  };
+}
+
+export function humanizeArrangement(arrangement: Arrangement, amount = 0.6, seed = 1): Arrangement {
+  const rng = mulberry32(
+    hashString(`human:${arrangement.title}:${arrangement.melody.length}:${seed}`),
+  );
+  const gaussian = () => {
+    const u = Math.max(1e-9, rng());
+    const v = rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  };
+
+  const humanizeTrack = (notes: TrackNote[]): TrackNote[] => {
+    let drift = 0;
+    return notes.map((note) => {
+      drift = drift * 0.86 + gaussian() * 2.1;
+      return {
+        ...note,
+        offset: clamp(note.offset + gaussian() * 0.024 * amount, -0.14, 0.14),
+        velocity: clamp(Math.round(note.velocity + drift * amount * 2.4), 1, 127),
+      };
+    });
+  };
+
+  return {
+    ...arrangement,
+    chords: humanizeTrack(arrangement.chords),
+    bass: humanizeTrack(arrangement.bass),
+    melody: humanizeTrack(arrangement.melody),
+    title: `${arrangement.title} · Human`,
+  };
 }

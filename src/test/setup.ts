@@ -9,6 +9,7 @@ beforeEach(() => {
     /* storage unavailable in this runtime */
   }
   document.documentElement.removeAttribute('data-theme');
+  document.documentElement.removeAttribute('style');
 });
 
 afterEach(() => {

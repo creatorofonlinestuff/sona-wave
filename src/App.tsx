@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_MASTER_PARAMS,
   DEFAULT_SYNTH_PARAMS,
+  DrumKind,
   MasterParams,
   SonaEngine,
   SynthParams,
@@ -16,6 +17,7 @@ import {
   TuningSystem,
   generateProgression,
   getScale,
+  noteName,
   scaleMidi,
   tensionCurve,
 } from './lib/harmony';
@@ -24,19 +26,33 @@ import { fetchHarmonyReadings } from './lib/harmonyApi';
 import { createMigratingStore, createSafeStore } from './lib/persistence';
 import { buildTuningConfig, centsDeviation, frequencyForMidi, swaraForPc } from './lib/tuning';
 import {
+  CURATED_PALETTES,
+  PALETTE_TOKEN_KEYS,
+  StudioPalette,
+  syncPaletteToMusic,
+} from './lib/palette';
+import {
   Arrangement,
   CriticSuggestion,
   DrumPattern,
   VIBE_PRESETS,
+  addCounterMelody,
   arrangementToMidiTracks,
   critiqueArrangement,
   generateArrangement,
+  humanizeArrangement,
+  reharmonizeArrangement,
 } from './lib/producer';
 import { CommandAction, CommandPalette } from './components/CommandPalette';
+import { DiscoveryPanel } from './components/DiscoveryPanel';
+import { GuitarPanel } from './components/GuitarPanel';
 import { HarmonyPanel } from './components/HarmonyPanel';
 import { MasteringPanel } from './components/MasteringPanel';
 import { MathLab } from './components/MathLab';
 import { MicPanel } from './components/MicPanel';
+import { MusicCheckPanel } from './components/MusicCheckPanel';
+import { PaletteStudio } from './components/PaletteStudio';
+import { PercussionPanel } from './components/PercussionPanel';
 import { ProducerPanel } from './components/ProducerPanel';
 import { SequencerPanel } from './components/SequencerPanel';
 import { SketchBar } from './components/SketchBar';
@@ -59,6 +75,14 @@ const VIBE_PROFILES: Array<[RegExp, Partial<SynthParams>, TuningSystem]> = [
 interface UiPreferences {
   theme: Theme;
   mode: StudioMode;
+  ambient: boolean;
+  ambientLevel: number;
+  chimes: boolean;
+}
+
+interface PaletteSnapshot {
+  activeId: string;
+  custom: StudioPalette | null;
 }
 
 interface PatchSnapshot {
@@ -75,7 +99,17 @@ interface SessionSnapshot {
   arrangement: Arrangement;
 }
 
-const uiStore = createSafeStore<UiPreferences>('sonawave.ui', { theme: 'light', mode: 'sketch' });
+const uiStore = createSafeStore<UiPreferences>('sonawave.ui', {
+  theme: 'light',
+  mode: 'sketch',
+  ambient: false,
+  ambientLevel: -30,
+  chimes: true,
+});
+const paletteStore = createSafeStore<PaletteSnapshot>('sonawave.palette', {
+  activeId: '',
+  custom: null,
+});
 const patchStore = createSafeStore<PatchSnapshot>('sonawave.patch', {
   synth: DEFAULT_SYNTH_PARAMS,
   master: DEFAULT_MASTER_PARAMS,
@@ -99,10 +133,23 @@ export default function App() {
     ui: uiStore.read(),
     patch: patchStore.read(),
     session: sessionStore.read(),
+    palette: paletteStore.read(),
   }));
   const [theme, setTheme] = useState<Theme>(restored.ui.theme);
   const [mode, setMode] = useState<StudioMode>(restored.ui.mode);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteStudioOpen, setPaletteStudioOpen] = useState(false);
+  const [activePalette, setActivePalette] = useState<StudioPalette | null>(() => {
+    const snapshot = restored.palette;
+    if (!snapshot.activeId) return null;
+    if (snapshot.custom && snapshot.custom.id === snapshot.activeId) return snapshot.custom;
+    return CURATED_PALETTES.find((palette) => palette.id === snapshot.activeId) ?? null;
+  });
+  const [ambientOn, setAmbientOn] = useState(restored.ui.ambient);
+  const [ambientLevel, setAmbientLevel] = useState(restored.ui.ambientLevel);
+  const [chimesEnabled, setChimesEnabled] = useState(restored.ui.chimes);
+  const [sustain, setSustain] = useState(false);
+  const [recording, setRecording] = useState(false);
 
   const [synth, setSynth] = useState<SynthParams>(restored.patch.synth);
   const [master, setMaster] = useState<MasterParams>(restored.patch.master);
@@ -133,6 +180,8 @@ export default function App() {
   const toastTimer = useRef<number | undefined>(undefined);
   const auditionTimer = useRef<number | undefined>(undefined);
   const pendingNotes = useRef<Set<number>>(new Set());
+  const sustainedNotes = useRef<Set<number>>(new Set());
+  const recordStep = useRef(0);
   const arrangementRef = useRef(arrangement);
   arrangementRef.current = arrangement;
   const firstArrangementEffect = useRef(true);
@@ -159,8 +208,30 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    uiStore.write({ theme, mode });
-  }, [theme, mode]);
+    uiStore.write({ theme, mode, ambient: ambientOn, ambientLevel, chimes: chimesEnabled });
+  }, [theme, mode, ambientOn, ambientLevel, chimesEnabled]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    for (const key of PALETTE_TOKEN_KEYS) root.style.removeProperty(key);
+    if (!activePalette) {
+      paletteStore.write({ activeId: '', custom: null });
+      return;
+    }
+    for (const [key, value] of Object.entries(activePalette.tokens)) {
+      root.style.setProperty(key, value);
+    }
+    setTheme(activePalette.mode);
+    paletteStore.write({
+      activeId: activePalette.id,
+      custom: CURATED_PALETTES.some((palette) => palette.id === activePalette.id)
+        ? null
+        : activePalette,
+    });
+    return () => {
+      for (const key of PALETTE_TOKEN_KEYS) root.style.removeProperty(key);
+    };
+  }, [activePalette]);
 
   useEffect(() => {
     patchStore.write({ synth, master });
@@ -212,6 +283,23 @@ export default function App() {
     }
   }, [engine, notify]);
 
+  const chime = useCallback(
+    (midi?: number) => {
+      if (!chimesEnabled || !audioReady) return;
+      engine.playChime(midi ?? rootMidi + 12, 0.35);
+    },
+    [chimesEnabled, audioReady, engine, rootMidi],
+  );
+
+  const toggleAmbient = useCallback(async () => {
+    if (ambientOn) {
+      setAmbientOn(false);
+      engine.stopDrone();
+      return;
+    }
+    if (await ensureAudio()) setAmbientOn(true);
+  }, [ambientOn, engine, ensureAudio]);
+
   const generatedProgression = useMemo(() => {
     const scale = getScale(scaleId);
     const style: ProgressionStyle =
@@ -226,6 +314,29 @@ export default function App() {
   useEffect(() => {
     engine.setTuning(tuningConfig);
   }, [engine, tuningConfig]);
+
+  useEffect(() => {
+    if (ambientOn && audioReady) {
+      engine.startDrone(rootMidi);
+      engine.setDroneLevel(ambientLevel);
+    } else {
+      engine.stopDrone();
+    }
+    // Tonic and level changes are handled by the effects below without restarting the drone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ambientOn, audioReady, engine]);
+
+  useEffect(() => {
+    if (ambientOn) engine.setDroneTonic(rootMidi);
+  }, [ambientOn, rootMidi, tuningConfig, engine]);
+
+  useEffect(() => {
+    engine.setDroneLevel(ambientLevel);
+  }, [ambientLevel, engine]);
+
+  useEffect(() => {
+    engine.setDroneDucked(playing);
+  }, [playing, engine]);
 
   const displayProgression = useMemo(() => {
     const tensions = tensionCurve(progression, tuning, (midi) =>
@@ -376,6 +487,20 @@ export default function App() {
     return () => scheduler.stop();
   }, [playing, engine]);
 
+  const recordNote = useCallback(
+    (midi: number) => {
+      if (!recording) return;
+      const step = recordStep.current % 16;
+      recordStep.current += 1;
+      setArrangement((previous) => ({
+        ...previous,
+        melody: [...previous.melody, { step, midi, length: 1, velocity: 84, offset: 0 }],
+      }));
+      notify(`Recorded ${noteName(midi)} at step ${step + 1}`);
+    },
+    [recording, notify],
+  );
+
   const noteOn = useCallback(
     (midi: number) => {
       pendingNotes.current.add(midi);
@@ -383,14 +508,19 @@ export default function App() {
         if (!ok || !pendingNotes.current.has(midi)) return;
         engine.noteOn(midi, 0.8, 'synth');
         setHeldNotes((previous) => new Set(previous).add(midi));
+        recordNote(midi);
       });
     },
-    [engine, ensureAudio],
+    [engine, ensureAudio, recordNote],
   );
 
   const noteOff = useCallback(
     (midi: number) => {
       pendingNotes.current.delete(midi);
+      if (sustain) {
+        sustainedNotes.current.add(midi);
+        return;
+      }
       engine.noteOff(midi);
       setHeldNotes((previous) => {
         if (!previous.has(midi)) return previous;
@@ -399,8 +529,21 @@ export default function App() {
         return next;
       });
     },
-    [engine],
+    [engine, sustain],
   );
+
+  useEffect(() => {
+    if (sustain) return;
+    const notes = [...sustainedNotes.current];
+    if (notes.length === 0) return;
+    sustainedNotes.current.clear();
+    for (const midi of notes) engine.noteOff(midi);
+    setHeldNotes((previous) => {
+      const next = new Set(previous);
+      for (const midi of notes) next.delete(midi);
+      return next;
+    });
+  }, [sustain, engine]);
 
   const auditionChord = useCallback(
     async (chord: Chord) => {
@@ -499,6 +642,88 @@ export default function App() {
     [],
   );
 
+  const strumGuitar = useCallback(
+    async (notes: Array<{ midi: number; cents: number }>, direction: 'down' | 'up') => {
+      if (!(await ensureAudio())) return;
+      const start = engine.currentTime() + 0.05;
+      const ordered = direction === 'down' ? notes : [...notes].reverse();
+      ordered.forEach((note, index) => {
+        engine.pluckString(note.midi, 0.72, start + index * 0.018, note.cents);
+      });
+      if (recording && ordered.length > 0) recordNote(ordered[0].midi);
+    },
+    [ensureAudio, engine, recording, recordNote],
+  );
+
+  const triggerPercussion = useCallback(
+    async (kind: DrumKind, velocity: number) => {
+      if (!(await ensureAudio())) return;
+      engine.playDrum(kind, velocity);
+      if (recording) {
+        const step = recordStep.current % 16;
+        recordStep.current += 1;
+        setArrangement((previous) => ({
+          ...previous,
+          drums: {
+            ...previous.drums,
+            [kind]: previous.drums[kind].map((value, index) =>
+              index === step ? Math.max(value, velocity) : value,
+            ),
+          },
+        }));
+      }
+    },
+    [ensureAudio, engine, recording],
+  );
+
+  const reharmonize = useCallback(() => {
+    setArrangement((previous) => reharmonizeArrangement(previous, seed));
+    notify('Progression reharmonized');
+    chime();
+  }, [seed, notify, chime]);
+
+  const addCounter = useCallback(() => {
+    setArrangement((previous) => addCounterMelody(previous, seed));
+    notify('Counter-melody added');
+    chime();
+  }, [seed, notify, chime]);
+
+  const humanize = useCallback(() => {
+    setArrangement((previous) => humanizeArrangement(previous, 0.7, seed));
+    notify('Timing & velocity humanized');
+  }, [seed, notify]);
+
+  const applyPalette = useCallback(
+    (palette: StudioPalette | null) => {
+      setActivePalette(palette);
+      if (!palette) setTheme('light');
+      chime();
+    },
+    [chime],
+  );
+
+  const syncPalette = useCallback(
+    () =>
+      syncPaletteToMusic({
+        tonicPc: ((rootMidi % 12) + 12) % 12,
+        scaleName: getScale(scaleId).name,
+        bpm: arrangement.bpm,
+        brightness: Math.min(1, Math.max(0.1, synth.cutoff / 7000)),
+      }),
+    [rootMidi, scaleId, arrangement.bpm, synth.cutoff],
+  );
+
+  const toggleTheme = useCallback(() => {
+    setActivePalette(null);
+    setTheme((value) => (value === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const repairStudio = useCallback(async () => {
+    const ok = await ensureAudio();
+    engine.stopAll();
+    notify(ok ? 'Studio repaired · audio resumed, voices cleared' : 'Could not start audio in this browser');
+  }, [ensureAudio, engine, notify]);
+
   const openAnalyzer = useCallback(() => {
     setMode('producer');
     window.setTimeout(() => {
@@ -564,6 +789,29 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.tagName === 'A' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (paletteOpen) return;
+      event.preventDefault();
+      setSustain((value) => !value);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paletteOpen]);
+
   const activePresetId = VIBE_PRESETS.find((preset) => preset.vibe === vibe)?.id ?? '';
 
   const roughFreqs = useMemo(
@@ -584,7 +832,16 @@ export default function App() {
     },
     { id: 'mode-sketch', label: 'Sketch mode', hint: 'Mode', icon: 'music', run: () => setMode('sketch') },
     { id: 'mode-producer', label: 'Producer mode', hint: 'Mode', icon: 'layers', run: () => setMode('producer') },
+    { id: 'mode-instruments', label: 'Instruments mode', hint: 'Mode', icon: 'keyboard', run: () => setMode('instruments') },
     { id: 'mode-mastering', label: 'Mastering mode', hint: 'Mode', icon: 'gauge', run: () => setMode('mastering') },
+    { id: 'palette-studio', label: 'Open Palette Studio', hint: 'Theme', icon: 'palette', run: () => setPaletteStudioOpen(true) },
+    {
+      id: 'ambient',
+      label: ambientOn ? 'Mute ambient bed' : 'Start ambient bed',
+      hint: 'Sound',
+      icon: 'volume',
+      run: () => void toggleAmbient(),
+    },
     {
       id: 'transport',
       label: playing ? 'Stop groove' : 'Play groove',
@@ -611,7 +868,7 @@ export default function App() {
     <div className="app-shell">
       <StudioHeader
         theme={theme}
-        onToggleTheme={() => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))}
+        onToggleTheme={toggleTheme}
         mode={mode}
         onModeChange={setMode}
         playing={playing}
@@ -622,6 +879,17 @@ export default function App() {
         onExportMidi={() => void handleExport('midi')}
         onOpenAnalyzer={openAnalyzer}
         exporting={exporting !== null}
+        logoSignal={{
+          analyser,
+          ratio: idleRatio,
+          tempo: arrangement.bpm,
+          tonic: frequencyForMidi(rootMidi, tuningConfig),
+        }}
+        onOpenPaletteStudio={() => setPaletteStudioOpen(true)}
+        ambientOn={ambientOn}
+        onToggleAmbient={() => void toggleAmbient()}
+        ambientLevel={ambientLevel}
+        onAmbientLevelChange={setAmbientLevel}
       />
 
       <main className="workspace">
@@ -657,12 +925,25 @@ export default function App() {
             onRegenerate={regenerate}
             onAuditionChord={(chord) => void auditionChord(chord)}
             onAuditionProgression={() => void toggleTransport()}
-            onApplyUpgrade={(chord) => applyChordUpgrade(chord, 'Harmonic upgrade voiced')}
+            onApplyUpgrade={(chord) => {
+              applyChordUpgrade(chord, 'Harmonic upgrade voiced');
+              chime();
+            }}
             loopPlaying={playing}
             selectedIndex={Math.min(selectedChordIndex, displayProgression.length - 1)}
             onSelectChord={setSelectedChordIndex}
             detailed={mode !== 'sketch'}
           />
+
+          {mode === 'instruments' ? (
+            <DiscoveryPanel
+              className="span-7"
+              chord={selectedChord}
+              scaleId={scaleId}
+              onMidiNoteOn={noteOn}
+              onMidiNoteOff={noteOff}
+            />
+          ) : null}
 
           <SynthPanel
             className={mode === 'sketch' ? 'span-5' : 'span-7'}
@@ -685,9 +966,23 @@ export default function App() {
             }}
             compact={mode === 'sketch'}
             keyboardEnabled={!paletteOpen}
+            sustain={mode === 'instruments' ? sustain : undefined}
+            onToggleSustain={mode === 'instruments' ? () => setSustain((value) => !value) : undefined}
+            recording={mode === 'instruments' ? recording : undefined}
+            onToggleRecording={
+              mode === 'instruments' ? () => setRecording((value) => !value) : undefined
+            }
           />
 
-          {mode !== 'sketch' ? (
+          {mode === 'instruments' ? (
+            <PercussionPanel className="span-5" onTrigger={(kind, velocity) => void triggerPercussion(kind, velocity)} />
+          ) : null}
+
+          {mode === 'instruments' ? (
+            <GuitarPanel className="span-12" chord={selectedChord} onStrum={(notes, direction) => void strumGuitar(notes, direction)} />
+          ) : null}
+
+          {mode === 'producer' || mode === 'mastering' ? (
             <SequencerPanel
               className="span-7"
               arrangement={arrangement}
@@ -707,18 +1002,23 @@ export default function App() {
             />
           ) : null}
 
-          <ProducerPanel
-            className={mode === 'sketch' ? 'span-12' : 'span-5'}
-            vibe={vibeDraft}
-            onVibeChange={setVibeDraft}
-            onGenerate={() => commitVibe(vibeDraft)}
-            arrangement={arrangement}
-            suggestions={suggestions}
-            onApplySuggestion={applySuggestion}
-            onExportWav={() => void handleExport('master')}
-            onExportMidi={() => void handleExport('midi')}
-            exporting={exporting !== null}
-          />
+          {mode !== 'instruments' ? (
+            <ProducerPanel
+              className={mode === 'sketch' ? 'span-12' : 'span-5'}
+              vibe={vibeDraft}
+              onVibeChange={setVibeDraft}
+              onGenerate={() => commitVibe(vibeDraft)}
+              arrangement={arrangement}
+              suggestions={suggestions}
+              onApplySuggestion={applySuggestion}
+              onExportWav={() => void handleExport('master')}
+              onExportMidi={() => void handleExport('midi')}
+              exporting={exporting !== null}
+              onReharmonize={reharmonize}
+              onCounterMelody={addCounter}
+              onHumanize={humanize}
+            />
+          ) : null}
 
           {mode === 'producer' ? (
             <MathLab className="span-7" onApply={applyMathArrangement} />
@@ -741,7 +1041,26 @@ export default function App() {
             />
           ) : null}
 
-          {mode !== 'sketch' ? (
+          {mode === 'mastering' ? (
+            <MusicCheckPanel
+              className="span-12"
+              arrangement={arrangement}
+              scaleId={scaleId}
+              rootMidi={rootMidi}
+              analyser={analyser}
+              left={leftAnalyser}
+              right={rightAnalyser}
+              sampleRate={sampleRate}
+              audioState={audioReady ? engine.getState() : 'idle'}
+              baseLatency={engine.getBaseLatency()}
+              playing={playing}
+              paletteCount={CURATED_PALETTES.length}
+              onRepair={() => void repairStudio()}
+              onChecked={() => chime()}
+            />
+          ) : null}
+
+          {mode === 'producer' || mode === 'mastering' ? (
             <MicPanel className={mode === 'producer' ? 'span-5' : 'span-12'} theme={theme} />
           ) : null}
         </div>
@@ -767,6 +1086,16 @@ export default function App() {
       </footer>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={commands} />
+      <PaletteStudio
+        open={paletteStudioOpen}
+        onClose={() => setPaletteStudioOpen(false)}
+        activeId={activePalette?.id ?? ''}
+        onApply={applyPalette}
+        onSync={syncPalette}
+        syncLabel={`${getScale(scaleId).name} · ${arrangement.bpm} BPM · ${tuning === 'just' ? '22-Shruti JI' : '12-TET'}`}
+        chimesEnabled={chimesEnabled}
+        onToggleChimes={() => setChimesEnabled((value) => !value)}
+      />
       {toast ? (
         <div className="toast" role="status">
           {toast}
