@@ -92,9 +92,10 @@ export function HarmonyPanel({
         <label className="field">
           <span className="field-label">Tonic</span>
           <select value={rootMidi} onChange={(event) => onRootChange(Number(event.target.value))} aria-label="Tonic note">
-            {NOTE_NAMES.map((name, index) => (
-              <option key={name} value={60 + index}>
-                {name} · {index === 0 ? 'Sa' : name}
+            {Array.from({ length: 36 }, (_, index) => 48 + index).map((midi) => (
+              <option key={midi} value={midi}>
+                {NOTE_NAMES[midi % 12]}
+                {Math.floor(midi / 12) - 1} · Sa
               </option>
             ))}
           </select>

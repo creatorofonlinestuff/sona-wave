@@ -1,45 +1,7 @@
-import { NOTE_NAMES } from './harmony';
+﻿import { NOTE_NAMES } from './harmony';
 import { LoudnessStats, computeLoudness } from './lufs';
 import { detectPitch } from './pitch';
-
-function fftInPlace(re: Float64Array, im: Float64Array): void {
-  const n = re.length;
-  for (let i = 1, j = 0; i < n; i++) {
-    let bit = n >> 1;
-    for (; j & bit; bit >>= 1) j ^= bit;
-    j ^= bit;
-    if (i < j) {
-      const tempRe = re[i];
-      re[i] = re[j];
-      re[j] = tempRe;
-      const tempIm = im[i];
-      im[i] = im[j];
-      im[j] = tempIm;
-    }
-  }
-  for (let len = 2; len <= n; len <<= 1) {
-    const angle = (-2 * Math.PI) / len;
-    const wRe = Math.cos(angle);
-    const wIm = Math.sin(angle);
-    for (let i = 0; i < n; i += len) {
-      let curRe = 1;
-      let curIm = 0;
-      for (let j = 0; j < len / 2; j++) {
-        const aRe = re[i + j];
-        const aIm = im[i + j];
-        const bRe = re[i + j + len / 2] * curRe - im[i + j + len / 2] * curIm;
-        const bIm = re[i + j + len / 2] * curIm + im[i + j + len / 2] * curRe;
-        re[i + j] = aRe + bRe;
-        im[i + j] = aIm + bIm;
-        re[i + j + len / 2] = aRe - bRe;
-        im[i + j + len / 2] = aIm - bIm;
-        const nextRe = curRe * wRe - curIm * wIm;
-        curIm = curRe * wIm + curIm * wRe;
-        curRe = nextRe;
-      }
-    }
-  }
-}
+import { fft } from './dsp/fft';
 
 export function computeChroma(
   samples: Float32Array,
@@ -60,7 +22,7 @@ export function computeChroma(
     const re = new Float64Array(size);
     const im = new Float64Array(size);
     for (let i = 0; i < size; i++) re[i] = samples[offset + i] * window[i];
-    fftInPlace(re, im);
+    fft(re, im);
     for (let bin = 1; bin < size / 2; bin++) {
       const frequency = (bin * sampleRate) / size;
       if (frequency < 55 || frequency > 5000) continue;
@@ -136,7 +98,7 @@ export function estimateTuningCents(
     const re = new Float64Array(size);
     const im = new Float64Array(size);
     for (let i = 0; i < size; i++) re[i] = samples[offset + i] * window[i];
-    fftInPlace(re, im);
+    fft(re, im);
 
     const magnitudes = new Float64Array(size / 2);
     let maximum = 0;
@@ -259,7 +221,7 @@ export function averageSpectrum(
     const re = new Float64Array(size);
     const im = new Float64Array(size);
     for (let i = 0; i < size; i++) re[i] = samples[offset + i] * window[i];
-    fftInPlace(re, im);
+    fft(re, im);
     for (let bin = 1; bin < size / 2; bin++) spectrum[bin] += Math.hypot(re[bin], im[bin]);
   }
 
@@ -294,7 +256,7 @@ export function harmonicProductSpectrum(
   for (let i = 0; i < size; i++) {
     re[i] = samples[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (size - 1)));
   }
-  fftInPlace(re, im);
+  fft(re, im);
 
   const magnitudes = new Float64Array(size / 2);
   for (let bin = 1; bin < size / 2; bin++) {
@@ -372,3 +334,4 @@ export function analyzeAudioBuffer(buffer: AudioBuffer): AudioFileAnalysis {
     spectrum: averageSpectrum(channels[0], buffer.sampleRate),
   };
 }
+

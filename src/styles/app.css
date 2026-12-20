@@ -622,6 +622,12 @@ select:focus,
   border-color: color-mix(in srgb, var(--accent-primary) 26%, transparent);
 }
 
+.tag--bad {
+  color: var(--meter-hot);
+  background: color-mix(in srgb, var(--meter-hot) 12%, transparent);
+  border-color: color-mix(in srgb, var(--meter-hot) 30%, transparent);
+}
+
 .chip-btn {
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-raised);
@@ -694,6 +700,12 @@ select:focus,
 .scope-frame--tall {
   aspect-ratio: 16 / 8;
   min-height: 130px;
+}
+
+.waterfall-frame {
+  aspect-ratio: auto;
+  height: clamp(120px, 12vw, 168px);
+  min-height: 120px;
 }
 
 .viz-label {
@@ -803,7 +815,7 @@ select:focus,
 .black-key {
   position: absolute;
   top: 0;
-  width: 7.6%;
+  width: 4.5%;
   height: 62%;
   transform: translateX(-50%);
   z-index: 2;
@@ -863,6 +875,15 @@ select:focus,
 .key-shortcut {
   font-size: 7.5px;
   opacity: 0.6;
+}
+
+.white-key .key-note {
+  font-size: 9.5px;
+  color: var(--text-secondary);
+}
+
+.white-key .key-shortcut {
+  font-size: 8px;
 }
 
 .key-swara {
@@ -1918,6 +1939,30 @@ select:focus,
     display: none;
   }
 
+  .mode-btn {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 4px;
+    font-size: 10px;
+  }
+
+  .mode-btn svg {
+    display: none;
+  }
+
+  .header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .cmd-trigger {
+    padding: 7px 8px;
+  }
+
+  .cmd-trigger kbd {
+    display: none;
+  }
+
   .card {
     border-radius: 14px;
   }
@@ -1936,6 +1981,18 @@ select:focus,
 
   .meter-row {
     grid-template-columns: 52px 1fr 52px;
+  }
+
+  .vibe-form {
+    flex-wrap: wrap;
+  }
+
+  .vibe-form .text-input {
+    flex: 1 1 100%;
+  }
+
+  .vibe-form .btn {
+    flex: 1;
   }
 }
 

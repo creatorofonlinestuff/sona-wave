@@ -22,6 +22,7 @@ SonaWave runs entirely in the browser with the native Web Audio API and Canvas. 
 | **Music Check & IT** | Harmonic/voice-leading audit, singability, LUFS/true peak/phase/crest/spectral-balance advice, plus Web Audio/MIDI/storage/API diagnostics with a one-click repair. |
 | **Discovery** | MusicBrainz artist lookup, Web MIDI hardware input and a Z12 chord/scale encyclopedia. |
 | **Identity** | A phase-modulated harmonic logo, an opt-in ambient tanpura bed (-36 to -18 dB with automatic ducking) and toggleable UI chimes. |
+| **Provenance & vault** | Keyed spread-spectrum audio watermarking (ChaCha20 + HMAC-SHA3-256 pseudo-noise), C2PA-style manifests dual-signed with Ed25519 and ML-DSA-65, and passphrase-sealed project vaults (Argon2id → AES-256-GCM + ChaCha20-Poly1305). Details in [CRYPTO_SPEC.md](docs/CRYPTO_SPEC.md). |
 | **Math Music Maker** | Procedural motifs from a Markov transition matrix, Euclidean rhythms, the logistic map, an L-system grammar and golden-ratio / Fibonacci spacing - each with a "How this is calculated" breakdown. |
 | **AI co-producer** | A deterministic music-theory engine turns a mood prompt into a four-part arrangement with humanised timing and velocity. The critic suggests secondary dominants, tritone substitutions and modal interchange with A/B auditioning. |
 | **Psychoacoustics** | Plomp-Levelt critical-band roughness, stereo goniometer, FFT waterfall spectrogram and harmonic tension readings. |
@@ -112,6 +113,12 @@ src/
     lufs.ts            gated K-weighted loudness
     wav.ts / midi.ts   pure binary encoders with pitch-bend support
     persistence.ts     versioned self-healing storage with migration chains
+    dsp/fft.ts         shared forward/inverse radix-2 FFT
+    crypto/
+      watermark.ts     masked spread-spectrum audio watermark
+      provenance.ts    C2PA-style dual-signed manifests
+      vault.ts         Argon2id + cascaded AEAD project vault
+      bytes.ts         hex / base64 / byte helpers
     audio/
       engine.ts        microtonal Web Audio graph, drones, guitar and percussion
       karplus.ts       Karplus-Strong waveguide string model
@@ -173,12 +180,21 @@ The suite covers the pure engines rather than snapshots:
 - Studio IT diagnostics and storage health
 - Hybrid YIN/HPS pitch tracking, Shruti/Swara mapping, arpeggiator modes and Pakad determinism
 - Song timeline duration/MIDI offsets, tempo maps and share-link round-trips
+- Spread-spectrum watermark detection, Ed25519/ML-DSA-65 manifests and vault round-trips
 - Safe-store corruption recovery, schema migration and multi-version migration chains
 - Adaptive UI: theme switching, mode morphing, palette shortcuts, sequencer editing
 
 ```bash
 npm test
 ```
+
+## Cryptographic provenance
+
+The Mastering workspace can watermark a bounce and emit a signed provenance manifest, or seal the whole session into a passphrase vault. Everything runs locally with `@noble` primitives. Read the threat model, envelope formats and the explicit AEGIS/Serpent substitution note in [docs/CRYPTO_SPEC.md](docs/CRYPTO_SPEC.md).
+
+## Visual audit
+
+Responsive screenshots at 1440×900 and 390×844 for Sketch, Instruments, Mastering and Palette Studio live in [`docs/visual-audit/`](docs/visual-audit/) and are regenerated with `node scripts/visual-audit.mjs` against a running preview.
 
 ## Design language
 

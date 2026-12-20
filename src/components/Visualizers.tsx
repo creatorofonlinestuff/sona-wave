@@ -299,7 +299,7 @@ export function Waterfall({ analyser, theme }: { analyser: AnalyserNode | null; 
   );
 
   return (
-    <div className="viz-frame scope-frame--tall">
+    <div className="viz-frame scope-frame--tall waterfall-frame">
       <span className="viz-label">FFT waterfall</span>
       <canvas ref={canvasRef} />
     </div>

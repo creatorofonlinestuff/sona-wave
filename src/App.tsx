@@ -71,6 +71,7 @@ import { MusicCheckPanel } from './components/MusicCheckPanel';
 import { PaletteStudio } from './components/PaletteStudio';
 import { PercussionPanel } from './components/PercussionPanel';
 import { ProducerPanel } from './components/ProducerPanel';
+import { ProvenancePanel } from './components/ProvenancePanel';
 import { SequencerPanel } from './components/SequencerPanel';
 import { SketchBar } from './components/SketchBar';
 import { StudioHeader } from './components/StudioHeader';
@@ -387,6 +388,32 @@ export default function App() {
     displayProgression[Math.min(selectedChordIndex, displayProgression.length - 1)] ?? null;
   const suggestions = useMemo(() => critiqueArrangement(arrangement), [arrangement]);
 
+  const sessionSnapshot = useMemo<SharedSession>(
+    () => ({
+      v: 1,
+      scaleId,
+      rootMidi,
+      tuning,
+      bpm: arrangement.bpm,
+      swing: arrangement.swing,
+      seed,
+      vibe,
+      progression,
+      palette: activePalette,
+    }),
+    [
+      scaleId,
+      rootMidi,
+      tuning,
+      arrangement.bpm,
+      arrangement.swing,
+      seed,
+      vibe,
+      progression,
+      activePalette,
+    ],
+  );
+
   const idleRatio = useMemo(() => {
     if (!selectedChord || selectedChord.notes.length < 3) return 1.5;
     return Math.pow(2, (selectedChord.notes[2] - selectedChord.notes[0]) / 12);
@@ -425,26 +452,32 @@ export default function App() {
     );
   }, [vibe, seed, progression, scaleId, rootMidi]);
 
+  const restoreSharedSession = useCallback(
+    (shared: SharedSession, message = 'Shared session restored') => {
+      setScaleId(shared.scaleId);
+      setRootMidi(shared.rootMidi);
+      setTuning(shared.tuning);
+      setVibe(shared.vibe);
+      setVibeDraft(shared.vibe);
+      setSeed(shared.seed);
+      const tensions = tensionCurve(shared.progression, shared.tuning);
+      setLockedProgression(
+        shared.progression.map((chord, index) => ({ ...chord, tension: tensions[index] })),
+      );
+      if (shared.palette) setActivePalette(shared.palette);
+      setArrangement((previous) => ({ ...previous, bpm: shared.bpm, swing: shared.swing }));
+      notify(message);
+    },
+    [notify],
+  );
+
   useEffect(() => {
     if (shareApplied.current) return;
     shareApplied.current = true;
     if (typeof window === 'undefined') return;
     const shared = sessionFromUrlHash(window.location.hash);
-    if (!shared) return;
-    setScaleId(shared.scaleId);
-    setRootMidi(shared.rootMidi);
-    setTuning(shared.tuning);
-    setVibe(shared.vibe);
-    setVibeDraft(shared.vibe);
-    setSeed(shared.seed);
-    const tensions = tensionCurve(shared.progression, shared.tuning);
-    setLockedProgression(
-      shared.progression.map((chord, index) => ({ ...chord, tension: tensions[index] })),
-    );
-    if (shared.palette) setActivePalette(shared.palette);
-    setArrangement((previous) => ({ ...previous, bpm: shared.bpm, swing: shared.swing }));
-    notify('Shared session restored from link');
-  }, [notify]);
+    if (shared) restoreSharedSession(shared, 'Shared session restored from link');
+  }, [restoreSharedSession]);
 
   const commitVibe = useCallback(
     (value: string) => {
@@ -947,19 +980,7 @@ export default function App() {
   );
 
   const shareSession = useCallback(async (): Promise<string> => {
-    const session: SharedSession = {
-      v: 1,
-      scaleId,
-      rootMidi,
-      tuning,
-      bpm: arrangement.bpm,
-      swing: arrangement.swing,
-      seed,
-      vibe,
-      progression,
-      palette: activePalette,
-    };
-    const url = `${window.location.origin}${window.location.pathname}#s=${encodeSession(session)}`;
+    const url = `${window.location.origin}${window.location.pathname}#s=${encodeSession(sessionSnapshot)}`;
     try {
       await navigator.clipboard.writeText(url);
       notify('Session link copied to clipboard');
@@ -967,18 +988,7 @@ export default function App() {
       notify('Session link ready to copy');
     }
     return url;
-  }, [
-    scaleId,
-    rootMidi,
-    tuning,
-    arrangement.bpm,
-    arrangement.swing,
-    seed,
-    vibe,
-    progression,
-    activePalette,
-    notify,
-  ]);
+  }, [sessionSnapshot, notify]);
 
   const updateSynth = useCallback((patch: Partial<SynthParams>) => {
     setSynth((previous) => ({ ...previous, ...patch }));
@@ -1266,6 +1276,17 @@ export default function App() {
               onExport={(target) => void handleExport(target)}
               exporting={exporting}
               roughFreqs={roughFreqs}
+            />
+          ) : null}
+
+          {mode === 'mastering' ? (
+            <ProvenancePanel
+              className="span-12"
+              arrangement={arrangement}
+              session={sessionSnapshot}
+              onRestoreSession={(restored) =>
+                restoreSharedSession(restored, 'Session restored from vault')
+              }
             />
           ) : null}
 
