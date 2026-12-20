@@ -66,11 +66,14 @@ describe('adaptive studio UI', () => {
     expect(step.getAttribute('aria-pressed')).not.toBe(before);
   });
 
-  it('exposes WAV, MIDI and analyzer triggers in the header', () => {
+  it('keeps the header to a single hardware strip', () => {
     render(<App />);
-    expect(screen.getByRole('button', { name: 'Export WAV' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Export MIDI' }).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole('button', { name: /Analyze microphone or audio file/i })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Transport' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Play transport|Stop transport/ })).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Tempo in BPM' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ambient tanpura bed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open palette studio' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open command palette' })).toBeInTheDocument();
   });
 
   it('opens the instruments workspace with guitar, percussion and discovery', () => {

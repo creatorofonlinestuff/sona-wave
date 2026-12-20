@@ -57,7 +57,7 @@ export function DJMixerPanel({
   onToggleDeck,
   deckLabels,
   onSwap,
-  onRegenerateB,
+  onRegenerateDeck,
   limiterCeiling,
   onLimiterCeiling,
   analyser,
@@ -79,7 +79,7 @@ export function DJMixerPanel({
   onToggleDeck: (deck: DeckId) => void;
   deckLabels: Record<DeckId, string>;
   onSwap: () => void;
-  onRegenerateB: () => void;
+  onRegenerateDeck: (deck: DeckId) => void;
   limiterCeiling: number;
   onLimiterCeiling: (value: number) => void;
   analyser: AnalyserNode | null;
@@ -100,12 +100,13 @@ export function DJMixerPanel({
             Raga Fusion Mixer
           </h2>
           <p className="card-sub">
-            Blend two patterns in real time with resonant EQ, tape, shimmer hall and ping-pong delay.
+            Blend three stems in real time with resonant EQ, tape, shimmer hall and ping-pong delay.
           </p>
         </div>
         <div className="badge-row">
           <Badge variant="accent">A {Math.round(gains.a * 100)}%</Badge>
           <Badge variant="warm">B {Math.round(gains.b * 100)}%</Badge>
+          <Badge variant="cool">C 100%</Badge>
           <Badge variant="outline">{curve === 'equal-power' ? 'Equal power' : 'Linear'}</Badge>
         </div>
       </div>
@@ -146,19 +147,24 @@ export function DJMixerPanel({
 
       <Tabs defaultValue="A">
         <TabsList aria-label="Deck channel strip">
-          <TabsTrigger value="A">Deck A · {deckLabels.A}</TabsTrigger>
-          <TabsTrigger value="B">Deck B · {deckLabels.B}</TabsTrigger>
+          <TabsTrigger value="A">A · {deckLabels.A}</TabsTrigger>
+          <TabsTrigger value="B">B · {deckLabels.B}</TabsTrigger>
+          <TabsTrigger value="C">C · {deckLabels.C}</TabsTrigger>
         </TabsList>
-        {(['A', 'B'] as const).map((deck) => {
+        {(['A', 'B', 'C'] as const).map((deck) => {
           const params = deckParams[deck];
           return (
             <TabsContent key={deck} value={deck}>
               <div className="deck-head">
-                <Badge variant={deck === 'A' ? 'accent' : 'warm'}>{deck}</Badge>
+                <Badge variant={deck === 'A' ? 'accent' : deck === 'B' ? 'warm' : 'cool'}>{deck}</Badge>
                 <span className="hint">{describeDeck(params)}</span>
                 <span className="spacer" />
-                {deck === 'B' ? (
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={onRegenerateB}>
+                {deck !== 'A' ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => onRegenerateDeck(deck)}
+                  >
                     <Sparkles size={12} /> Variation
                   </button>
                 ) : null}

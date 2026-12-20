@@ -205,12 +205,16 @@ export default function App() {
   const [deckParams, setDeckParams] = useState<Record<DeckId, DeckParams>>({
     A: { ...DEFAULT_DECK_PARAMS },
     B: { ...DECK_PRESETS.B },
+    C: { ...DECK_PRESETS.C },
   });
   const [crossfader, setCrossfader] = useState(0.5);
   const [crossfadeCurve, setCrossfadeCurve] = useState<CrossfadeCurve>('equal-power');
-  const [deckPlaying, setDeckPlaying] = useState<Record<DeckId, boolean>>({ A: false, B: false });
+  const [deckPlaying, setDeckPlaying] = useState<Record<DeckId, boolean>>({ A: false, B: false, C: false });
   const [deckBArrangement, setDeckBArrangement] = useState<Arrangement>(() =>
     generateArrangement(INITIAL_VIBE, 11),
+  );
+  const [deckCArrangement, setDeckCArrangement] = useState<Arrangement>(() =>
+    generateArrangement('Raga fusion tabla groove', 23),
   );
   const [jugalbandiArmed, setJugalbandiArmed] = useState(false);
   const [jugalbandiMode, setJugalbandiMode] = useState<JugalbandiMode>('answer');
@@ -254,6 +258,8 @@ export default function App() {
   arrangementRef.current = arrangement;
   const deckBRef = useRef(deckBArrangement);
   deckBRef.current = deckBArrangement;
+  const deckCRef = useRef(deckCArrangement);
+  deckCRef.current = deckCArrangement;
   const jugalbandiStep = useRef(0);
   const arpParamsRef = useRef(arpParams);
   arpParamsRef.current = arpParams;
@@ -971,13 +977,6 @@ export default function App() {
     notify(ok ? 'Studio repaired · audio resumed, voices cleared' : 'Could not start audio in this browser');
   }, [ensureAudio, engine, notify]);
 
-  const openAnalyzer = useCallback(() => {
-    setMode('producer');
-    window.setTimeout(() => {
-      document.getElementById('mic-lab')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    }, 80);
-  }, []);
-
   const handleExport = useCallback(
     async (target: StudioExport) => {
       setExporting(target);
@@ -1090,11 +1089,12 @@ export default function App() {
   );
 
   useEffect(() => {
-    const active = (['A', 'B'] as const).filter((deck) => deckPlaying[deck]);
+    const active = (['A', 'B', 'C'] as const).filter((deck) => deckPlaying[deck]);
     if (active.length === 0) return;
     const schedulers: LookaheadScheduler[] = [];
     for (const deck of active) {
-      const currentArrangement = () => (deck === 'A' ? arrangementRef.current : deckBRef.current);
+      const currentArrangement = () =>
+        deck === 'A' ? arrangementRef.current : deck === 'B' ? deckBRef.current : deckCRef.current;
       const scheduler = new LookaheadScheduler(
         () => engine.currentTime(),
         (step) => {
@@ -1142,10 +1142,18 @@ export default function App() {
     notify('Deck B loaded with the current pattern');
   }, [notify]);
 
-  const regenerateDeckB = useCallback(() => {
-    setDeckBArrangement(generateArrangement(vibe, seed + 11));
-    notify('Deck B raga variation generated');
-  }, [vibe, seed, notify]);
+  const regenerateDeck = useCallback(
+    (deck: DeckId) => {
+      if (deck === 'B') {
+        setDeckBArrangement(generateArrangement(vibe, seed + 11));
+        notify('Deck B raga variation generated');
+      } else if (deck === 'C') {
+        setDeckCArrangement(generateArrangement(`${vibe} tabla counter`, seed + 23));
+        notify('Deck C stem variation generated');
+      }
+    },
+    [vibe, seed, notify],
+  );
 
   const toggleJugalbandiArm = useCallback(() => {
     setJugalbandiArmed((previous) => {
@@ -1384,11 +1392,6 @@ export default function App() {
         thaatName={thaatName}
         tuningLabel={tuning === 'just' ? '22-Shruti JI' : '12-TET'}
         onOpenPalette={() => setPaletteOpen(true)}
-        onExportWav={() => void handleExport('master')}
-        onExportMp3={() => void handleExport('mp3')}
-        onExportMidi={() => void handleExport('midi')}
-        onOpenAnalyzer={openAnalyzer}
-        exporting={exporting !== null}
         logoSignal={{
           analyser,
           ratio: idleRatio,
@@ -1630,9 +1633,10 @@ export default function App() {
               deckLabels={{
                 A: getScale(arrangement.scaleId).name,
                 B: getScale(deckBArrangement.scaleId).name,
+                C: getScale(deckCArrangement.scaleId).name,
               }}
               onSwap={swapDecks}
-              onRegenerateB={regenerateDeckB}
+              onRegenerateDeck={regenerateDeck}
               limiterCeiling={master.limiterCeiling}
               onLimiterCeiling={(value) => updateMaster({ limiterCeiling: value })}
               analyser={analyser}

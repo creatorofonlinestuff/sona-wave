@@ -6,7 +6,7 @@ import {
   DEFAULT_DECK_PARAMS,
   DeckId,
   DeckParams,
-  crossfadeGains,
+  deckFaderGains,
   pingPongDelaySeconds,
   tapeCurve,
 } from '../djMixer';
@@ -185,6 +185,7 @@ export class SonaEngine {
   private deckParams: Record<DeckId, DeckParams> = {
     A: { ...DEFAULT_DECK_PARAMS },
     B: { ...DECK_PRESETS.B },
+    C: { ...DECK_PRESETS.C },
   };
   private crossfaderPosition = 0.5;
   private crossfadeCurve: CrossfadeCurve = 'equal-power';
@@ -682,9 +683,10 @@ export class SonaEngine {
     this.crossfadeCurve = curve;
     const ctx = this.ctx;
     if (!ctx) return;
-    const gains = crossfadeGains(position, curve);
-    this.decks.get('A')?.crossfade.gain.setTargetAtTime(gains.a, ctx.currentTime, 0.03);
-    this.decks.get('B')?.crossfade.gain.setTargetAtTime(gains.b, ctx.currentTime, 0.03);
+    const gains = deckFaderGains(position, curve);
+    this.decks.get('A')?.crossfade.gain.setTargetAtTime(gains.A, ctx.currentTime, 0.03);
+    this.decks.get('B')?.crossfade.gain.setTargetAtTime(gains.B, ctx.currentTime, 0.03);
+    this.decks.get('C')?.crossfade.gain.setTargetAtTime(gains.C, ctx.currentTime, 0.03);
   }
 
   setDeckParams(deck: DeckId, patch: Partial<DeckParams>): void {
@@ -743,8 +745,8 @@ export class SonaEngine {
     channel.level.gain.setTargetAtTime(Math.max(0.0001, params.level), now, 0.02);
     channel.delaySend.gain.setTargetAtTime(params.delay * 0.7, now, 0.02);
     channel.reverbSend.gain.setTargetAtTime(params.reverb * 0.6, now, 0.02);
-    const gains = crossfadeGains(this.crossfaderPosition, this.crossfadeCurve);
-    channel.crossfade.gain.setTargetAtTime(deck === 'A' ? gains.a : gains.b, now, 0.03);
+    const gains = deckFaderGains(this.crossfaderPosition, this.crossfadeCurve);
+    channel.crossfade.gain.setTargetAtTime(gains[deck], now, 0.03);
   }
 
   private ensureDeck(deck: DeckId): DeckChannel | null {

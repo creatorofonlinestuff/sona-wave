@@ -1,5 +1,5 @@
 export type CrossfadeCurve = 'equal-power' | 'linear';
-export type DeckId = 'A' | 'B';
+export type DeckId = 'A' | 'B' | 'C';
 export type DelayDivision = '1/16' | '1/8' | '1/8d' | '1/4';
 
 export interface DeckParams {
@@ -34,6 +34,16 @@ export const DECK_PRESETS: Record<DeckId, DeckParams> = {
     reverb: 0.44,
     delay: 0.36,
   },
+  C: {
+    ...DEFAULT_DECK_PARAMS,
+    level: 0.7,
+    eqLow: 2.6,
+    eqMid: 1.2,
+    eqHigh: -2,
+    drive: 0.4,
+    reverb: 0.22,
+    delay: 0.16,
+  },
 };
 
 export function clamp01(value: number): number {
@@ -53,6 +63,14 @@ export function crossfadeGains(position: number, curve: CrossfadeCurve = 'equal-
   const clamped = clamp01(position);
   if (curve === 'linear') return { a: 1 - clamped, b: clamped };
   return equalPowerGains(clamped);
+}
+
+export function deckFaderGains(
+  position: number,
+  curve: CrossfadeCurve = 'equal-power',
+): Record<DeckId, number> {
+  const { a, b } = crossfadeGains(position, curve);
+  return { A: a, B: b, C: 1 };
 }
 
 export function tapeCurve(drive: number, size = 1024): Float32Array {

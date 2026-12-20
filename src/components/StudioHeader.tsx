@@ -2,12 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   ClipboardCheck,
   Command,
-  Download,
-  AudioLines,
   Keyboard,
   Layers,
   ListMusic,
-  Mic,
   Minus,
   Moon,
   Palette,
@@ -18,7 +15,6 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { Icon } from './Icon';
 import { SonaWaveLogo } from './SonaWaveLogo';
 import { StudioMode, Theme } from './ui';
 import {
@@ -118,7 +114,7 @@ function TonicReadout({
         <strong>{tonicHz.toFixed(2)}</strong>
         <span className="transport-unit">Hz</span>
       </div>
-      <span className="transport-readout-sub">
+      <span className="transport-readout-sub" title={`${scaleName} · ${thaatName}`}>
         {scaleName}
         <i aria-hidden="true">·</i>
         {thaatName}
@@ -141,11 +137,6 @@ export function StudioHeader({
   thaatName,
   tuningLabel,
   onOpenPalette,
-  onExportWav,
-  onExportMp3,
-  onExportMidi,
-  onOpenAnalyzer,
-  exporting,
   logoSignal,
   onOpenPaletteStudio,
   ambientOn,
@@ -166,11 +157,6 @@ export function StudioHeader({
   thaatName: string;
   tuningLabel: string;
   onOpenPalette: () => void;
-  onExportWav: () => void;
-  onExportMp3: () => void;
-  onExportMidi: () => void;
-  onOpenAnalyzer: () => void;
-  exporting: boolean;
   logoSignal: { analyser: AnalyserNode | null; ratio: number; tempo: number; tonic: number };
   onOpenPaletteStudio: () => void;
   ambientOn: boolean;
@@ -268,7 +254,7 @@ export function StudioHeader({
             </PopoverContent>
           </Popover>
 
-          <Tooltip label="AI Palette Studio">
+          <Tooltip label="Palette drawer">
             <button
               type="button"
               className="icon-btn"
@@ -279,70 +265,17 @@ export function StudioHeader({
             </button>
           </Tooltip>
 
-          <span className="header-hairline" aria-hidden="true" />
-
-          <div className="header-export-group">
-            <Tooltip label="Bounce master WAV">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm header-export"
-                onClick={onExportWav}
-                disabled={exporting}
-                aria-label="Export WAV"
-              >
-                <AudioLines size={12} />
-                <span className="export-label">WAV</span>
-              </button>
-            </Tooltip>
-            <Tooltip label="Bounce MP3">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm header-export"
-                onClick={onExportMp3}
-                disabled={exporting}
-                aria-label="Export MP3"
-              >
-                <Download size={12} />
-                <span className="export-label">MP3</span>
-              </button>
-            </Tooltip>
-            <Tooltip label="Export multi-track MIDI">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm header-export"
-                onClick={onExportMidi}
-                disabled={exporting}
-                aria-label="Export MIDI"
-              >
-                <Icon name="fileMidi" size={12} />
-                <span className="export-label">MIDI</span>
-              </button>
-            </Tooltip>
-            <Tooltip label="Mic tuner / drop MP3">
-              <button
-                type="button"
-                className="btn btn-soft btn-sm header-export"
-                onClick={onOpenAnalyzer}
-                aria-label="Analyze microphone or audio file"
-              >
-                <Mic size={12} />
-                <span className="export-label">Mic / MP3</span>
-              </button>
-            </Tooltip>
-          </div>
-
-          <span className="header-hairline" aria-hidden="true" />
-
-          <button
-            type="button"
-            className="cmd-trigger"
-            onClick={onOpenPalette}
-            aria-label="Open command palette"
-          >
-            <Command size={13} />
-            <span>Commands</span>
-            <kbd>Ctrl K</kbd>
-          </button>
+          <Tooltip label="Command palette · Ctrl K">
+            <button
+              type="button"
+              className="cmd-trigger"
+              onClick={onOpenPalette}
+              aria-label="Open command palette"
+            >
+              <Command size={13} />
+              <kbd>Ctrl K</kbd>
+            </button>
+          </Tooltip>
 
           <Tooltip label={theme === 'dark' ? 'Archival light' : 'Velvet midnight'}>
             <button

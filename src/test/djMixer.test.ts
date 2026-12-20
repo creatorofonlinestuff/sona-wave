@@ -4,6 +4,7 @@ import {
   DEFAULT_DECK_PARAMS,
   crossfadeGains,
   dbToGain,
+  deckFaderGains,
   deckSendLevels,
   describeDeck,
   equalPowerGains,
@@ -26,6 +27,14 @@ describe('DJ mixer models', () => {
   it('supports a linear crossfade curve', () => {
     expect(crossfadeGains(0.25, 'linear')).toEqual({ a: 0.75, b: 0.25 });
     expect(crossfadeGains(2, 'linear')).toEqual({ a: 0, b: 1 });
+  });
+
+  it('keeps the third stem channel open while A/B crossfade', () => {
+    expect(deckFaderGains(0)).toEqual({ A: 1, B: 0, C: 1 });
+    const middle = deckFaderGains(0.5);
+    expect(middle.A).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(middle.B).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(middle.C).toBe(1);
   });
 
   it('converts decibels and peaks', () => {
