@@ -1,5 +1,6 @@
 import { NOTE_NAMES } from './harmony';
 import { LoudnessStats, computeLoudness } from './lufs';
+import { detectPitch } from './pitch';
 
 function fftInPlace(re: Float64Array, im: Float64Array): void {
   const n = re.length;
@@ -275,6 +276,81 @@ export function averageSpectrum(
     result.push(Math.min(1, (sum / (end - start) / max) * 2.4));
   }
   return result;
+}
+
+export interface HybridPitch {
+  frequency: number;
+  method: 'yin' | 'hps' | 'combined';
+}
+
+export function harmonicProductSpectrum(
+  samples: Float32Array,
+  sampleRate: number,
+): number | null {
+  const size = 4096;
+  if (samples.length < size || sampleRate <= 0) return null;
+  const re = new Float64Array(size);
+  const im = new Float64Array(size);
+  for (let i = 0; i < size; i++) {
+    re[i] = samples[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (size - 1)));
+  }
+  fftInPlace(re, im);
+
+  const magnitudes = new Float64Array(size / 2);
+  for (let bin = 1; bin < size / 2; bin++) {
+    magnitudes[bin] = Math.hypot(re[bin], im[bin]);
+  }
+
+  const minBin = Math.max(2, Math.floor((55 * size) / sampleRate));
+  const maxBin = Math.min(Math.floor(size / 2 / 5), Math.ceil((1600 * size) / sampleRate));
+  if (maxBin <= minBin) return null;
+
+  const scoreAt = (bin: number): number => {
+    let product = 1;
+    for (let harmonic = 1; harmonic <= 5; harmonic++) {
+      product *= magnitudes[Math.floor(bin * harmonic)] ?? 0;
+    }
+    return Math.pow(Math.max(0, product), 1 / 5);
+  };
+
+  let bestBin = -1;
+  let bestScore = 0;
+  let total = 0;
+  let count = 0;
+  for (let bin = minBin; bin <= maxBin; bin++) {
+    const score = scoreAt(bin);
+    total += score;
+    count += 1;
+    if (score > bestScore) {
+      bestScore = score;
+      bestBin = bin;
+    }
+  }
+  if (bestBin < 0 || bestScore <= 0 || bestScore < (total / Math.max(1, count)) * 1.6) {
+    return null;
+  }
+
+  const left = Math.log(scoreAt(bestBin - 1) + 1e-12);
+  const center = Math.log(bestScore + 1e-12);
+  const right = Math.log(scoreAt(bestBin + 1) + 1e-12);
+  const denominator = left - 2 * center + right;
+  const shift = Math.abs(denominator) > 1e-9 ? (0.5 * (left - right)) / denominator : 0;
+  const refined = bestBin + Math.max(-0.5, Math.min(0.5, shift));
+  return (refined * sampleRate) / size;
+}
+
+export function detectPitchHybrid(samples: Float32Array, sampleRate: number): HybridPitch | null {
+  const yin = detectPitch(samples, sampleRate);
+  const hps = harmonicProductSpectrum(samples, sampleRate);
+  if (yin !== null && hps !== null) {
+    if (Math.abs(Math.log2(hps / yin)) < 0.03) {
+      return { frequency: (yin + hps) / 2, method: 'combined' };
+    }
+    return { frequency: yin, method: 'yin' };
+  }
+  if (yin !== null) return { frequency: yin, method: 'yin' };
+  if (hps !== null) return { frequency: hps, method: 'hps' };
+  return null;
 }
 
 export interface AudioFileAnalysis {

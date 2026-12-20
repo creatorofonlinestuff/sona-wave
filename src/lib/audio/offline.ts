@@ -275,3 +275,36 @@ export async function renderArrangementWav(
   const pcm = await renderArrangementPcm(arrangement, target, bars);
   return new Blob([encodeWav([pcm.left, pcm.right], pcm.sampleRate)], { type: 'audio/wav' });
 }
+
+export async function renderSongPcm(
+  sections: Array<{ arrangement: Arrangement; repeats: number }>,
+): Promise<RenderedPcm> {
+  if (sections.length === 0) {
+    return { left: new Float32Array(0), right: new Float32Array(0), sampleRate: 44100 };
+  }
+  const parts: RenderedPcm[] = [];
+  for (const section of sections) {
+    parts.push(await renderArrangementPcm(section.arrangement, 'master', Math.max(1, section.repeats)));
+  }
+  const sampleRate = parts[0].sampleRate;
+  const total = parts.reduce((sum, part) => sum + part.left.length, 0);
+  const left = new Float32Array(total);
+  const right = new Float32Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    left.set(part.left, offset);
+    right.set(part.right, offset);
+    offset += part.left.length;
+  }
+
+  let peak = 0;
+  for (let i = 0; i < total; i++) peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+  if (peak > 0.9) {
+    const scale = 0.89 / peak;
+    for (let i = 0; i < total; i++) {
+      left[i] *= scale;
+      right[i] *= scale;
+    }
+  }
+  return { left, right, sampleRate };
+}

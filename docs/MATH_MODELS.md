@@ -251,6 +251,44 @@ Code: `src/lib/musicCheck.ts`.
 
 A disposable localStorage key is written, read back and removed to prove storage health. Audio state, reported sample rate, `baseLatency`, Web MIDI support, network status, transport activity and API reachability are classified as ok / info / warn / fail with a plain-language fix. Code: `src/lib/itCheck.ts`.
 
-## 17. Determinism and verification
+## 17. Hybrid pitch tracking (YIN + harmonic product spectrum)
+
+YIN gives a robust fundamental via the cumulative mean normalized difference. HPS multiplies downsampled magnitude spectra to reinforce true harmonic series:
+
+```
+HPS(k) = product over h in {1..5} of |X(floor(k*h))|
+k*     = argmax HPS(k), refined by parabolic interpolation in log space
+```
+
+If YIN and HPS agree within 3% (`|log2(HPS/YIN)| < 0.03`), the estimates are averaged; otherwise YIN wins. The result is mapped to Swara/Shruti by the nearest 22-Shruti ratio to `1200 log2(f / f_Sa)`. Code: `src/lib/analysis.ts`, `src/lib/tuning.ts`.
+
+## 18. Arpeggiator and Pakad phrases
+
+```
+Up:        sorted chord tones x octaves, cycled
+Down:      reverse of Up
+Converge:  low, high, low+1, high-1, ...
+Euclidean: keep tone i only where E(k, n)[i] = 1
+Aroha:     Sa Re Ga Ma Pa Dha Ni Sa' (ascending raga contour)
+Avaroha:   reverse of Aroha
+```
+
+Pakad generation expands a vakra motif `[0,2,4,3,2,4,5,7,4,2,0]` through the raga scale with seeded octave lifts and duration variation. Code: `src/lib/arpeggiator.ts`.
+
+## 19. Shareable sessions and song MIDI
+
+Session snapshots serialize scale, tonic, tuning, tempo, swing, seed, progression and palette into compact JSON, then Base64URL-encode it into the URL fragment (`#s=...`). The decoder validates the schema version and note arrays before restoring state.
+
+Song sections are concatenated on a MIDI tick grid:
+
+```
+sectionTicks = repeats * ppq * 4      (one 4/4 bar per arrangement loop)
+noteTick     = sectionOffset + localTick
+tempo map    = one meta event per section boundary
+```
+
+Code: `src/lib/share.ts`, `src/lib/song.ts`, `src/lib/midi.ts`.
+
+## 20. Determinism and verification
 
 All randomness flows through a seeded `mulberry32` generator, so the same seed, model and parameters always produce the same arrangement. The Vitest suite covers pitch-class algebra, Shruti ratios, Thaat/Melakarta anchors, Roman analysis, Neo-Riemannian moves, minimal voicing, WAV/MIDI bytes (including pitch bend), LUFS, YIN pitch, key/BPM analysis, scheduler lookahead, migrations, and the adaptive UI.

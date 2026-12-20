@@ -4,7 +4,9 @@ import {
   circularMeanCents,
   detectBpm,
   detectKey,
+  detectPitchHybrid,
   estimateTuningCents,
+  harmonicProductSpectrum,
 } from '../lib/analysis';
 
 const SR = 44100;
@@ -15,6 +17,18 @@ function tones(freqs: number[], seconds = 2, amplitude = 0.2): Float32Array {
     let value = 0;
     for (const frequency of freqs) value += Math.sin((2 * Math.PI * frequency * i) / SR);
     data[i] = (value / Math.max(1, freqs.length)) * amplitude;
+  }
+  return data;
+}
+
+function harmonicTone(fundamental: number, harmonics = 6, seconds = 1): Float32Array {
+  const data = new Float32Array(Math.floor(SR * seconds));
+  for (let i = 0; i < data.length; i++) {
+    let value = 0;
+    for (let harmonic = 1; harmonic <= harmonics; harmonic++) {
+      value += Math.sin((2 * Math.PI * fundamental * harmonic * i) / SR) / harmonic;
+    }
+    data[i] = value * 0.3;
   }
   return data;
 }
@@ -70,6 +84,24 @@ describe('audio file analysis', () => {
   it('estimates near-zero tuning offset for a 12-TET chord', () => {
     const offset = estimateTuningCents(tones([261.63, 329.63, 392]), SR);
     expect(Math.abs(offset)).toBeLessThan(20);
+  });
+
+  it('refines pitch with a harmonic product spectrum', () => {
+    const samples = harmonicTone(220);
+    const hps = harmonicProductSpectrum(samples, SR);
+    expect(hps).not.toBeNull();
+    expect(Math.abs(hps! - 220)).toBeLessThan(6);
+    const hybrid = detectPitchHybrid(samples, SR);
+    expect(hybrid).not.toBeNull();
+    expect(Math.abs(hybrid!.frequency - 220)).toBeLessThan(5);
+    expect(['yin', 'hps', 'combined']).toContain(hybrid!.method);
+  });
+
+  it('falls back to YIN for a pure sine', () => {
+    const hybrid = detectPitchHybrid(tones([440], 2), SR);
+    expect(hybrid).not.toBeNull();
+    expect(Math.abs(hybrid!.frequency - 440)).toBeLessThan(4);
+    expect(['yin', 'combined']).toContain(hybrid!.method);
   });
 
   it('returns a normalized log spectrum', () => {

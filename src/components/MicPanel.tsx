@@ -1,17 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioFileAnalysis, analyzeAudioBuffer } from '../lib/analysis';
+import { AudioFileAnalysis, analyzeAudioBuffer, detectPitchHybrid } from '../lib/analysis';
 import { formatDb, formatLufs } from '../lib/lufs';
-import { PitchReading, detectPitch, freqToNote } from '../lib/pitch';
+import { PitchReading, freqToNote } from '../lib/pitch';
+import { TuningConfig, frequencyForMidi, swaraReading } from '../lib/tuning';
 import { Icon } from './Icon';
 import { Theme } from './ui';
 import { Waterfall } from './Visualizers';
 
-type MicReading = PitchReading & { freq: number };
+type MicReading = PitchReading & {
+  freq: number;
+  method: string;
+  shruti: string;
+  shrutiDeviation: number;
+};
 
-export function MicPanel({ className, theme }: { className?: string; theme: Theme }) {
+export function MicPanel({
+  className,
+  theme,
+  rootMidi,
+  tuningConfig,
+  onCapture,
+}: {
+  className?: string;
+  theme: Theme;
+  rootMidi: number;
+  tuningConfig: TuningConfig;
+  onCapture?: (midi: number) => void;
+}) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState<MicReading | null>(null);
+  const [capturing, setCapturing] = useState(false);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const [fileAnalysis, setFileAnalysis] = useState<(AudioFileAnalysis & { name: string }) | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -20,6 +39,15 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
   const ctxRef = useRef<AudioContext | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rafRef = useRef(0);
+  const rootRef = useRef(rootMidi);
+  rootRef.current = rootMidi;
+  const tuningRef = useRef(tuningConfig);
+  tuningRef.current = tuningConfig;
+  const captureRef = useRef(capturing);
+  captureRef.current = capturing;
+  const onCaptureRef = useRef(onCapture);
+  onCaptureRef.current = onCapture;
+  const lastCaptureRef = useRef<number | null>(null);
 
   const stop = () => {
     cancelAnimationFrame(rafRef.current);
@@ -74,9 +102,29 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
         node.getFloatTimeDomainData(buffer);
         frame += 1;
         if (frame % 8 === 0) {
-          const freq = detectPitch(buffer, ctx.sampleRate);
-          const note = freqToNote(freq);
-          setReading(freq && note ? { ...note, freq } : null);
+          const detected = detectPitchHybrid(buffer, ctx.sampleRate);
+          const note = detected ? freqToNote(detected.frequency) : null;
+          if (detected && note) {
+            const swara = swaraReading(
+              detected.frequency,
+              frequencyForMidi(rootRef.current, tuningRef.current),
+            );
+            setReading({
+              ...note,
+              freq: detected.frequency,
+              method: detected.method,
+              shruti: swara ? `${swara.swara} ${swara.variant}` : '–',
+              shrutiDeviation: swara?.deviationCents ?? 0,
+            });
+            const last = lastCaptureRef.current;
+            if (captureRef.current && onCaptureRef.current && last !== note.midi) {
+              lastCaptureRef.current = note.midi;
+              onCaptureRef.current(note.midi);
+            }
+          } else {
+            setReading(null);
+            lastCaptureRef.current = null;
+          }
         }
         rafRef.current = requestAnimationFrame(tick);
       };
@@ -123,9 +171,21 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
           <h2 className="card-title" id="mic-title">
             Mic Tuner &amp; Spectrogram
           </h2>
-          <p className="card-sub">Hum, sing or play — pitch, cents and overtones in real time.</p>
+          <p className="card-sub">
+            Hum, sing or play — YIN + harmonic product spectrum pitch, Swara degree and cents.
+          </p>
         </div>
         <div className="head-actions">
+          <button
+            type="button"
+            className={`btn btn-sm ${capturing ? 'btn-soft' : 'btn-ghost'}`}
+            aria-pressed={capturing}
+            disabled={!listening}
+            onClick={() => setCapturing((value) => !value)}
+          >
+            <Icon name="activity" size={13} />
+            {capturing ? 'Capturing' : 'Capture notes'}
+          </button>
           <button
             type="button"
             className={`btn btn-sm ${listening ? 'btn-soft' : 'btn-primary'}`}
@@ -153,10 +213,19 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
         </div>
         <div className="tuner-readout">
           <span>{reading ? `${reading.freq.toFixed(1)} Hz` : '– Hz'}</span>
+          <span>{reading?.shruti ?? '– swara'}</span>
           <span>
-            {reading ? `${reading.cents > 0 ? '+' : ''}${reading.cents.toFixed(0)}¢` : '–¢'}
+            {reading
+              ? `${reading.shrutiDeviation > 0 ? '+' : ''}${reading.shrutiDeviation.toFixed(0)}¢ shruti`
+              : '–¢'}
+          </span>
+        </div>
+        <div className="tuner-readout">
+          <span>
+            {reading ? `${reading.cents > 0 ? '+' : ''}${reading.cents.toFixed(0)}¢ 12-TET` : '–¢'}
           </span>
           <span>{target ? `target ${target.toFixed(1)} Hz` : 'target –'}</span>
+          <span>{reading?.method ?? 'yin + hps'}</span>
         </div>
       </div>
 

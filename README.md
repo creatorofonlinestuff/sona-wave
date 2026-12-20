@@ -26,7 +26,9 @@ SonaWave runs entirely in the browser with the native Web Audio API and Canvas. 
 | **AI co-producer** | A deterministic music-theory engine turns a mood prompt into a four-part arrangement with humanised timing and velocity. The critic suggests secondary dominants, tritone substitutions and modal interchange with A/B auditioning. |
 | **Psychoacoustics** | Plomp-Levelt critical-band roughness, stereo goniometer, FFT waterfall spectrogram and harmonic tension readings. |
 | **Mastering** | Three-band EQ, glue compressor with gain-reduction meter, Haas widener, tape saturation, brickwall limiter, integrated LUFS / true peak / range readouts and A/B bypass. |
-| **Live input** | Microphone tuner with YIN-style pitch detection, cents and Hz, or drop an MP3/WAV to inspect its key with cent offset, estimated BPM, LUFS, true peak and spectrum. |
+| **Live input** | Microphone tuner with hybrid YIN + harmonic-product-spectrum pitch tracking, 22-Shruti / Swara degree with cent deviation, and one-click capture into the sequencer melody - or drop an MP3/WAV to inspect its key with cent offset, estimated BPM, LUFS, true peak and spectrum. |
+| **Arpeggiator** | Poly arpeggiator with Up, Down, Converge, Euclidean-gated and raga Aroha/Avaroha contour modes, octave/gate controls, and a deterministic Pakad phrase generator. |
+| **Song timeline** | Chain captured patterns into repeating sections, bounce the full song to WAV/MP3/microtonal MIDI with a tempo map, and share a compact URL snapshot of the progression, tuning and palette. |
 | **Exports** | 16-bit WAV master or isolated stems, 192 kbps MP3, and a standard multi-track MIDI file for FL Studio, Ableton or Logic. In 22-Shruti mode the MIDI export emits per-note pitch-bend events from each interval's exact cent deviation. |
 | **Design system** | Archival parchment light theme and Velvet Midnight dark theme, Fraunces + Inter + JetBrains Mono, container-query layout and a `Ctrl/⌘ K` command palette. |
 
@@ -81,6 +83,9 @@ Chord tones glow amber on the keyboard while a chord or the sequencer plays.
 | **Lookahead scheduling** `tₙ₊₁ = tₙ + Δt(swing)` against `AudioContext.currentTime` | Drift-free multi-track playback |
 | **LUFS gating** K-weighting, 400 ms blocks, absolute/relative gates | Mastering loudness |
 | **YIN pitch** cumulative mean normalized difference | Tuner and note detection |
+| **Harmonic product spectrum** `HPS(k) = Πₕ |X(hk)|` | Octave-robust pitch refinement |
+| **Euclidean arp gates** `E(k, n)` | Polyrhythmic arpeggiator |
+| **Base64URL session snapshots** | Shareable progression / tuning / palette links |
 | **Chroma + Krumhansl profiles** | Key detection for dropped audio |
 | **Onset autocorrelation + tempo prior** | Tempo estimation for dropped audio |
 
@@ -98,7 +103,10 @@ src/
     guitar.ts          tunings, fretboard model and chord-voicing search
     producer.ts        mood-to-arrangement composer, helpers and MIDI track builder
     mathMusic.ts       Markov, Euclidean, logistic, L-system, golden models
-    analysis.ts        FFT, chroma key detection, BPM, cents offset, spectrum
+    arpeggiator.ts     poly arp modes, raga contours and Pakad phrases
+    song.ts            song sections, duration and MIDI tempo-map assembly
+    share.ts           compact URL session snapshots
+    analysis.ts        FFT, chroma key detection, BPM, HPS pitch, cents offset, spectrum
     musicCheck.ts      harmony, melody, mix and spectral audit rules
     itCheck.ts         Web Audio, MIDI, storage, API and transport diagnostics
     lufs.ts            gated K-weighted loudness
@@ -163,6 +171,8 @@ The suite covers the pure engines rather than snapshots:
 - OKLCH palette conversion and WCAG contrast clamping
 - Music Check harmonic, melodic and mix rules
 - Studio IT diagnostics and storage health
+- Hybrid YIN/HPS pitch tracking, Shruti/Swara mapping, arpeggiator modes and Pakad determinism
+- Song timeline duration/MIDI offsets, tempo maps and share-link round-trips
 - Safe-store corruption recovery, schema migration and multi-version migration chains
 - Adaptive UI: theme switching, mode morphing, palette shortcuts, sequencer editing
 

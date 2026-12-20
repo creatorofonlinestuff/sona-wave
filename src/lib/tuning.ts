@@ -206,6 +206,46 @@ export function shrutiFrequency(index: number, saHz = 261.625565, octave = 0): n
   return saHz * shruti.ratio * Math.pow(2, octave);
 }
 
+export function nearestShruti(cents: number): { shruti: ShrutiDef; deviation: number } {
+  const wrapped = ((cents % 1200) + 1200) % 1200;
+  let best = SHRUTI_22[0];
+  let bestDeviation = Number.POSITIVE_INFINITY;
+  for (const shruti of SHRUTI_22) {
+    let deviation = wrapped - shruti.cents;
+    if (deviation > 600) deviation -= 1200;
+    if (deviation < -600) deviation += 1200;
+    if (Math.abs(deviation) < Math.abs(bestDeviation)) {
+      best = shruti;
+      bestDeviation = deviation;
+    }
+  }
+  return { shruti: best, deviation: bestDeviation };
+}
+
+export interface SwaraReading {
+  swara: string;
+  variant: string;
+  shrutiIndex: number;
+  ratioLabel: string;
+  deviationCents: number;
+  relativeCents: number;
+}
+
+export function swaraReading(frequency: number, saFrequency: number): SwaraReading | null {
+  if (!Number.isFinite(frequency) || frequency <= 0) return null;
+  if (!Number.isFinite(saFrequency) || saFrequency <= 0) return null;
+  const relativeCents = 1200 * Math.log2(frequency / saFrequency);
+  const { shruti, deviation } = nearestShruti(relativeCents);
+  return {
+    swara: shruti.swara,
+    variant: shruti.variant,
+    shrutiIndex: shruti.index,
+    ratioLabel: shruti.ratioLabel,
+    deviationCents: deviation,
+    relativeCents,
+  };
+}
+
 export interface ThaatMatch {
   name: string;
   mask: number;

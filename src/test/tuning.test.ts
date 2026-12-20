@@ -10,11 +10,13 @@ import {
   matchThaat,
   melakartaNumber,
   mod12,
+  nearestShruti,
   pitchClassMask,
   popcount,
   scaleMatches,
   shrutiFrequency,
   swaraForPc,
+  swaraReading,
   transposeMask,
 } from '../lib/tuning';
 
@@ -69,6 +71,16 @@ describe('22-Shruti just intonation', () => {
     expect(frequencyForMidi(67, config) / frequencyForMidi(60, config)).toBeCloseTo(1.5, 8);
     expect(frequencyForMidi(72, config) / frequencyForMidi(60, config)).toBeCloseTo(2, 8);
     expect(frequencyForMidi(60, config)).toBeCloseTo(261.625565, 4);
+  });
+
+  it('maps a frequency to its nearest Shruti and Swara degree', () => {
+    const pa = swaraReading(392.4383479, 261.625565);
+    expect(pa).not.toBeNull();
+    expect(pa!.swara).toBe('Pa');
+    expect(Math.abs(pa!.deviationCents)).toBeLessThan(2);
+    const wrapped = nearestShruti(1195);
+    expect(wrapped.shruti.index).toBe(0);
+    expect(wrapped.deviation).toBeCloseTo(-5, 5);
   });
 
   it('reports cent deviation from equal temperament', () => {

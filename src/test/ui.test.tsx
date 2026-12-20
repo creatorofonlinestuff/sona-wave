@@ -1,6 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import App from '../App';
+import { generateProgression, getScale } from '../lib/harmony';
+import { encodeSession } from '../lib/share';
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+});
 
 describe('adaptive studio UI', () => {
   it('renders the sketch workspace by default', () => {
@@ -26,6 +32,7 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('heading', { name: /Multi-Track Sequencer/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Mic Tuner/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Math Music Maker/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Arrangement Timeline/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Mastering' }));
     expect(screen.getByRole('heading', { name: /Mastering Rack/i })).toBeInTheDocument();
@@ -88,6 +95,29 @@ describe('adaptive studio UI', () => {
     const toggle = screen.getByRole('button', { name: '22-Shruti JI' });
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('restores a shared session from the URL hash', () => {
+    const token = encodeSession({
+      v: 1,
+      scaleId: 'yaman',
+      rootMidi: 62,
+      tuning: 'just',
+      bpm: 66,
+      swing: 0.04,
+      seed: 4,
+      vibe: 'Yaman dawn',
+      progression: generateProgression({ scale: getScale('yaman'), rootMidi: 62, seed: 4 }),
+      palette: null,
+    });
+    window.history.replaceState(null, '', `/#s=${token}`);
+    render(<App />);
+    expect((screen.getByLabelText(/Scale or Raga/i) as HTMLSelectElement).value).toBe('yaman');
+    expect(screen.getByRole('button', { name: '22-Shruti JI' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByText(/Shared session restored from link/i)).toBeInTheDocument();
   });
 
   it('opens and closes the command palette with the keyboard', () => {

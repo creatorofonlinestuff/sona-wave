@@ -7,10 +7,18 @@ import {
   SonaEngine,
   SynthParams,
 } from './lib/audio/engine';
-import { StudioExport, renderArrangementPcm, renderArrangementWav } from './lib/audio/offline';
+import {
+  StudioExport,
+  renderArrangementPcm,
+  renderArrangementWav,
+  renderSongPcm,
+} from './lib/audio/offline';
 import { encodeMp3 } from './lib/audio/mp3';
 import { LookaheadScheduler } from './lib/audio/scheduler';
 import { downloadBlob, slugify } from './lib/download';
+import { encodeWav } from './lib/wav';
+import { SharedSession, encodeSession, sessionFromUrlHash } from './lib/share';
+import { SECTION_NAMES, SongSection, songToMidiTracks } from './lib/song';
 import {
   Chord,
   ProgressionStyle,
@@ -32,9 +40,17 @@ import {
   syncPaletteToMusic,
 } from './lib/palette';
 import {
+  ArpParams,
+  DEFAULT_ARP_PARAMS,
+  arohaContour,
+  avarohaContour,
+  buildArpSequence,
+} from './lib/arpeggiator';
+import {
   Arrangement,
   CriticSuggestion,
   DrumPattern,
+  TrackNote,
   VIBE_PRESETS,
   addCounterMelody,
   arrangementToMidiTracks,
@@ -43,6 +59,7 @@ import {
   humanizeArrangement,
   reharmonizeArrangement,
 } from './lib/producer';
+import { ArpeggiatorPanel } from './components/ArpeggiatorPanel';
 import { CommandAction, CommandPalette } from './components/CommandPalette';
 import { DiscoveryPanel } from './components/DiscoveryPanel';
 import { GuitarPanel } from './components/GuitarPanel';
@@ -58,6 +75,7 @@ import { SequencerPanel } from './components/SequencerPanel';
 import { SketchBar } from './components/SketchBar';
 import { StudioHeader } from './components/StudioHeader';
 import { SynthPanel } from './components/SynthPanel';
+import { TimelinePanel } from './components/TimelinePanel';
 import { StudioMode, Theme } from './components/ui';
 import { Icon } from './components/Icon';
 
@@ -85,6 +103,10 @@ interface PaletteSnapshot {
   custom: StudioPalette | null;
 }
 
+interface SongSnapshot {
+  sections: SongSection[];
+}
+
 interface PatchSnapshot {
   synth: SynthParams;
   master: MasterParams;
@@ -110,6 +132,7 @@ const paletteStore = createSafeStore<PaletteSnapshot>('sonawave.palette', {
   activeId: '',
   custom: null,
 });
+const songStore = createSafeStore<SongSnapshot>('sonawave.song', { sections: [] });
 const patchStore = createSafeStore<PatchSnapshot>('sonawave.patch', {
   synth: DEFAULT_SYNTH_PARAMS,
   master: DEFAULT_MASTER_PARAMS,
@@ -134,6 +157,7 @@ export default function App() {
     patch: patchStore.read(),
     session: sessionStore.read(),
     palette: paletteStore.read(),
+    song: songStore.read(),
   }));
   const [theme, setTheme] = useState<Theme>(restored.ui.theme);
   const [mode, setMode] = useState<StudioMode>(restored.ui.mode);
@@ -150,6 +174,11 @@ export default function App() {
   const [chimesEnabled, setChimesEnabled] = useState(restored.ui.chimes);
   const [sustain, setSustain] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [arpOn, setArpOn] = useState(false);
+  const [arpParams, setArpParams] = useState<ArpParams>(DEFAULT_ARP_PARAMS);
+  const [currentArpStep, setCurrentArpStep] = useState(0);
+  const [sections, setSections] = useState<SongSection[]>(restored.song.sections);
+  const [exportingSong, setExportingSong] = useState<'wav' | 'mp3' | 'midi' | null>(null);
 
   const [synth, setSynth] = useState<SynthParams>(restored.patch.synth);
   const [master, setMaster] = useState<MasterParams>(restored.patch.master);
@@ -182,10 +211,15 @@ export default function App() {
   const pendingNotes = useRef<Set<number>>(new Set());
   const sustainedNotes = useRef<Set<number>>(new Set());
   const recordStep = useRef(0);
+  const captureStep = useRef(0);
   const arrangementRef = useRef(arrangement);
   arrangementRef.current = arrangement;
+  const arpParamsRef = useRef(arpParams);
+  arpParamsRef.current = arpParams;
+  const arpSourceRef = useRef<number[]>([]);
   const firstArrangementEffect = useRef(true);
   const skipNextArrangementSync = useRef(false);
+  const shareApplied = useRef(false);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -240,6 +274,10 @@ export default function App() {
   useEffect(() => {
     sessionStore.write({ vibe, seed, scaleId, rootMidi, tuning, arrangement });
   }, [vibe, seed, scaleId, rootMidi, tuning, arrangement]);
+
+  useEffect(() => {
+    songStore.write({ sections });
+  }, [sections]);
 
   useEffect(() => {
     const endpoint = import.meta.env.VITE_HARMONY_ENDPOINT as string | undefined;
@@ -387,6 +425,27 @@ export default function App() {
     );
   }, [vibe, seed, progression, scaleId, rootMidi]);
 
+  useEffect(() => {
+    if (shareApplied.current) return;
+    shareApplied.current = true;
+    if (typeof window === 'undefined') return;
+    const shared = sessionFromUrlHash(window.location.hash);
+    if (!shared) return;
+    setScaleId(shared.scaleId);
+    setRootMidi(shared.rootMidi);
+    setTuning(shared.tuning);
+    setVibe(shared.vibe);
+    setVibeDraft(shared.vibe);
+    setSeed(shared.seed);
+    const tensions = tensionCurve(shared.progression, shared.tuning);
+    setLockedProgression(
+      shared.progression.map((chord, index) => ({ ...chord, tension: tensions[index] })),
+    );
+    if (shared.palette) setActivePalette(shared.palette);
+    setArrangement((previous) => ({ ...previous, bpm: shared.bpm, swing: shared.swing }));
+    notify('Shared session restored from link');
+  }, [notify]);
+
   const commitVibe = useCallback(
     (value: string) => {
       const nextSeed = seed + 1;
@@ -442,6 +501,45 @@ export default function App() {
     const ok = await ensureAudio();
     if (ok) setPlaying(true);
   }, [playing, engine, ensureAudio]);
+
+  const toggleArp = useCallback(async () => {
+    if (arpOn) {
+      setArpOn(false);
+      return;
+    }
+    const ok = await ensureAudio();
+    if (!ok) return;
+    if (playing) {
+      setPlaying(false);
+      engine.stopAll();
+    }
+    setArpOn(true);
+  }, [arpOn, ensureAudio, playing, engine]);
+
+  useEffect(() => {
+    if (!arpOn) return;
+    const scheduler = new LookaheadScheduler(
+      () => engine.currentTime(),
+      () => 60 / arrangementRef.current.bpm / 4,
+      (step, time) => {
+        const sequence = buildArpSequence(arpSourceRef.current, arpParamsRef.current);
+        if (sequence.length === 0) return;
+        const event = sequence[step % sequence.length];
+        const stepDuration = 60 / arrangementRef.current.bpm / 4;
+        engine.playNote(
+          event.midi,
+          stepDuration * event.gate * 0.9,
+          event.velocity / 127,
+          'lead',
+          time,
+        );
+        setCurrentArpStep(step % 16);
+      },
+      16,
+    );
+    scheduler.start();
+    return () => scheduler.stop();
+  }, [arpOn, engine]);
 
   useEffect(() => {
     if (!playing) return;
@@ -499,6 +597,19 @@ export default function App() {
       notify(`Recorded ${noteName(midi)} at step ${step + 1}`);
     },
     [recording, notify],
+  );
+
+  const captureNote = useCallback(
+    (midi: number) => {
+      const step = captureStep.current % 16;
+      captureStep.current += 1;
+      setArrangement((previous) => ({
+        ...previous,
+        melody: [...previous.melody, { step, midi, length: 1, velocity: 76, offset: 0 }],
+      }));
+      notify(`Captured ${noteName(midi)} at step ${step + 1}`);
+    },
+    [notify],
   );
 
   const noteOn = useCallback(
@@ -567,6 +678,13 @@ export default function App() {
     return tones;
   }, [auditionTones, playing, currentStep, arrangement.progression]);
 
+  const arpSource = useMemo(() => {
+    if (arpParams.mode === 'aroha') return arohaContour(getScale(scaleId), rootMidi);
+    if (arpParams.mode === 'avaroha') return avarohaContour(getScale(scaleId), rootMidi);
+    return heldNotes.size > 0 ? [...heldNotes] : selectedChord?.notes ?? [];
+  }, [arpParams.mode, scaleId, rootMidi, heldNotes, selectedChord]);
+  arpSourceRef.current = arpSource;
+
   const applyMathArrangement = useCallback(
     (next: Arrangement) => {
       skipNextArrangementSync.current = true;
@@ -591,6 +709,14 @@ export default function App() {
       },
     }));
   }, []);
+
+  const loadPakad = useCallback(
+    (notes: TrackNote[]) => {
+      setArrangement((previous) => ({ ...previous, melody: notes, title: `${previous.title} · Pakad` }));
+      notify('Pakad phrase written to the melody lane');
+    },
+    [notify],
+  );
 
   const toggleNote = useCallback((track: 'chords' | 'bass' | 'melody', step: number) => {
     setArrangement((previous) => {
@@ -767,6 +893,92 @@ export default function App() {
     },
     [arrangement, notify, tuningConfig],
   );
+
+  const captureSection = useCallback(() => {
+    setSections((previous) => [
+      ...previous,
+      {
+        id: `section-${Date.now()}-${previous.length}`,
+        name: SECTION_NAMES[previous.length % SECTION_NAMES.length],
+        arrangement,
+        repeats: 1,
+      },
+    ]);
+    notify('Pattern captured into the timeline');
+  }, [arrangement, notify]);
+
+  const handleSongExport = useCallback(
+    async (format: 'wav' | 'mp3' | 'midi') => {
+      const songSections: SongSection[] =
+        sections.length > 0
+          ? sections
+          : [{ id: 'current', name: 'Current pattern', arrangement, repeats: 1 }];
+      setExportingSong(format);
+      try {
+        if (format === 'midi') {
+          const { tracks, tempoEvents } = songToMidiTracks(songSections);
+          const bytes = encodeMidi(tracks, songSections[0].arrangement.bpm, 480, tempoEvents);
+          downloadBlob(
+            new Blob([bytes], { type: 'audio/midi' }),
+            `sonawave-song-${slugify(songSections[0].arrangement.title)}.mid`,
+          );
+        } else {
+          const pcm = await renderSongPcm(songSections);
+          if (format === 'wav') {
+            downloadBlob(
+              new Blob([encodeWav([pcm.left, pcm.right], pcm.sampleRate)], { type: 'audio/wav' }),
+              `sonawave-song-${slugify(songSections[0].arrangement.title)}.wav`,
+            );
+          } else {
+            downloadBlob(
+              await encodeMp3(pcm),
+              `sonawave-song-${slugify(songSections[0].arrangement.title)}.mp3`,
+            );
+          }
+        }
+        notify(`Song ${format.toUpperCase()} exported`);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Song export failed');
+      } finally {
+        setExportingSong(null);
+      }
+    },
+    [sections, arrangement, notify],
+  );
+
+  const shareSession = useCallback(async (): Promise<string> => {
+    const session: SharedSession = {
+      v: 1,
+      scaleId,
+      rootMidi,
+      tuning,
+      bpm: arrangement.bpm,
+      swing: arrangement.swing,
+      seed,
+      vibe,
+      progression,
+      palette: activePalette,
+    };
+    const url = `${window.location.origin}${window.location.pathname}#s=${encodeSession(session)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      notify('Session link copied to clipboard');
+    } catch {
+      notify('Session link ready to copy');
+    }
+    return url;
+  }, [
+    scaleId,
+    rootMidi,
+    tuning,
+    arrangement.bpm,
+    arrangement.swing,
+    seed,
+    vibe,
+    progression,
+    activePalette,
+    notify,
+  ]);
 
   const updateSynth = useCallback((patch: Partial<SynthParams>) => {
     setSynth((previous) => ({ ...previous, ...patch }));
@@ -979,7 +1191,23 @@ export default function App() {
           ) : null}
 
           {mode === 'instruments' ? (
-            <GuitarPanel className="span-12" chord={selectedChord} onStrum={(notes, direction) => void strumGuitar(notes, direction)} />
+            <GuitarPanel className="span-7" chord={selectedChord} onStrum={(notes, direction) => void strumGuitar(notes, direction)} />
+          ) : null}
+
+          {mode === 'instruments' ? (
+            <ArpeggiatorPanel
+              className="span-5"
+              chord={selectedChord}
+              heldNotes={[...heldNotes]}
+              scaleId={scaleId}
+              rootMidi={rootMidi}
+              params={arpParams}
+              onParamsChange={(patch) => setArpParams((previous) => ({ ...previous, ...patch }))}
+              arpOn={arpOn}
+              onToggle={() => void toggleArp()}
+              currentStep={currentArpStep}
+              onLoadPakad={loadPakad}
+            />
           ) : null}
 
           {mode === 'producer' || mode === 'mastering' ? (
@@ -1061,7 +1289,25 @@ export default function App() {
           ) : null}
 
           {mode === 'producer' || mode === 'mastering' ? (
-            <MicPanel className={mode === 'producer' ? 'span-5' : 'span-12'} theme={theme} />
+            <MicPanel
+              className={mode === 'producer' ? 'span-5' : 'span-12'}
+              theme={theme}
+              rootMidi={rootMidi}
+              tuningConfig={tuningConfig}
+              onCapture={captureNote}
+            />
+          ) : null}
+
+          {mode === 'producer' ? (
+            <TimelinePanel
+              className="span-12"
+              sections={sections}
+              onSectionsChange={setSections}
+              onCapture={captureSection}
+              onExport={(format) => void handleSongExport(format)}
+              exporting={exportingSong}
+              onShare={shareSession}
+            />
           ) : null}
         </div>
       </main>
