@@ -1515,6 +1515,11 @@ select:focus,
   border-color: var(--accent-cool);
 }
 
+.step.is-active.is-accent {
+  background: var(--accent-warm);
+  border-color: var(--accent-warm);
+}
+
 .step.is-current {
   outline: 2px solid var(--accent-warm);
   outline-offset: 1px;

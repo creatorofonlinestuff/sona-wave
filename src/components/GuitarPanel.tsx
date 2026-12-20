@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { ArrowDown, ArrowUp, RotateCcw, Sparkles } from 'lucide-react';
 import { Chord, NOTE_NAMES } from '../lib/harmony';
 import { GUITAR_TUNINGS, findChordVoicing, noteAtFret } from '../lib/guitar';
@@ -14,12 +14,14 @@ export function GuitarPanel({
   chord,
   rootMidi,
   tuningConfig,
+  onVoicingChange,
   onStrum,
 }: {
   className?: string;
   chord: Chord | null;
   rootMidi: number;
   tuningConfig: TuningConfig;
+  onVoicingChange?: (notes: number[]) => void;
   onStrum: (
     notes: Array<{ midi: number; cents: number }>,
     direction: 'down' | 'up',
@@ -31,6 +33,7 @@ export function GuitarPanel({
   const [velocity, setVelocity] = useState(0.75);
   const [frets, setFrets] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [lastCell, setLastCell] = useState<string | null>(null);
+  const [voicingTouched, setVoicingTouched] = useState(false);
 
   const tuning = GUITAR_TUNINGS.find((item) => item.id === tuningId) ?? GUITAR_TUNINGS[0];
   const chordPcs = chord
@@ -39,13 +42,24 @@ export function GuitarPanel({
   const rootPc = ((rootMidi % 12) + 12) % 12;
   const rows = tuning.strings.map((_, index) => tuning.strings.length - 1 - index);
 
+  useEffect(() => {
+    if (!voicingTouched) return;
+    onVoicingChange?.(
+      frets
+        .map((fret, index) => (fret >= 0 ? tuning.strings[index] + fret : null))
+        .filter((note): note is number => note !== null),
+    );
+  }, [frets, tuningId, voicingTouched]);
+
   const pluck = (stringIndex: number, fret: number) => {
     setFrets((previous) => previous.map((value, index) => (index === stringIndex ? fret : value)));
     setLastCell(`${stringIndex}-${fret}`);
+    setVoicingTouched(true);
     onStrum([{ midi: tuning.strings[stringIndex] + fret, cents: bend }], 'down', velocity);
   };
 
   const strum = (direction: 'down' | 'up') => {
+    setVoicingTouched(true);
     const notes = frets
       .map((fret, index) =>
         fret >= 0 ? { midi: tuning.strings[index] + fret, cents: bend } : null,
@@ -57,7 +71,10 @@ export function GuitarPanel({
   const findVoicing = () => {
     if (!chord) return;
     const voicing = findChordVoicing(chordPcs, ((chord.rootMidi % 12) + 12) % 12, tuning);
-    if (voicing) setFrets(voicing.frets);
+    if (voicing) {
+      setFrets(voicing.frets);
+      setVoicingTouched(true);
+    }
   };
 
   const lastString = lastCell ? Number(lastCell.split('-')[0]) : null;
@@ -139,7 +156,10 @@ export function GuitarPanel({
         <button
           type="button"
           className="btn btn-ghost btn-sm"
-          onClick={() => setFrets([0, 0, 0, 0, 0, 0])}
+          onClick={() => {
+            setFrets([0, 0, 0, 0, 0, 0]);
+            setVoicingTouched(true);
+          }}
         >
           <RotateCcw size={12} /> Open
         </button>

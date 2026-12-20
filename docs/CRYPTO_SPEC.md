@@ -100,7 +100,7 @@ The envelope stores the KDF parameters, salt, nonces and base64 ciphertexts. Ope
 
 ### Substitution note
 
-The requested **AEGIS-256-GCM + Serpent-256** cascade is not implemented because no vetted browser JavaScript implementation of AEGIS or Serpent is available in the current dependency set. `@noble/ciphers` ships AES-GCM and ChaCha20-Poly1305, both widely reviewed and hardware-accelerated where possible. The cascade keeps the same security goals: two independent 256-bit keys, two AEAD layers, Argon2id key derivation, and authenticated metadata. The envelope names the actual algorithms so nothing is misrepresented.
+The requested **AEGIS-256-GCM + Serpent-256** cascade is not implemented because no vetted browser JavaScript implementation of AEGIS or Serpent is published: `@noble/ciphers` 2.5.0 ships AES-GCM and ChaCha20-Poly1305, and the npm registry has no reputable package for either requested cipher. The cascade keeps the same security goals: two independent 256-bit keys, two AEAD layers, Argon2id key derivation, and authenticated metadata. The envelope names the actual algorithms so nothing is misrepresented, and the substitution is revisited if a vetted implementation lands.
 
 ## 4. Threat model and limits
 

@@ -30,7 +30,11 @@ export interface SongMidi {
   totalTicks: number;
 }
 
-export function songToMidiTracks(sections: SongSection[], ppq = 480): SongMidi {
+export function songToMidiTracks(
+  sections: SongSection[],
+  ppq = 480,
+  centsFor?: (midi: number) => number,
+): SongMidi {
   const barTicks = ppq * 4;
   const merged = new Map<string, MidiTrack>();
   const tempoEvents: Array<{ tick: number; bpm: number }> = [];
@@ -39,7 +43,7 @@ export function songToMidiTracks(sections: SongSection[], ppq = 480): SongMidi {
   for (const section of sections) {
     const repeats = Math.max(1, Math.round(section.repeats));
     tempoEvents.push({ tick: cursor, bpm: section.arrangement.bpm });
-    const tracks = arrangementToMidiTracks(section.arrangement, ppq);
+    const tracks = arrangementToMidiTracks(section.arrangement, ppq, centsFor);
     for (let repeat = 0; repeat < repeats; repeat++) {
       for (const track of tracks) {
         const key = `${track.name}:${track.channel}`;

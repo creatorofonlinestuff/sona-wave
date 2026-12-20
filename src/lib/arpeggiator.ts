@@ -25,6 +25,8 @@ export interface ArpParams {
   steps: number;
   gate: number;
   euclideanPulses: number;
+  /** Second Euclidean layer for true polyrhythm (0 = off). */
+  polyPulses: number;
 }
 
 export const DEFAULT_ARP_PARAMS: ArpParams = {
@@ -33,6 +35,7 @@ export const DEFAULT_ARP_PARAMS: ArpParams = {
   steps: 16,
   gate: 0.5,
   euclideanPulses: 5,
+  polyPulses: 0,
 };
 
 export interface ArpEvent {
@@ -51,7 +54,7 @@ export function avarohaContour(scale: ScaleDef, rootMidi: number, octaves = 1): 
   return arohaContour(scale, rootMidi, octaves).reverse();
 }
 
-function euclideanGates(pulses: number, steps: number): boolean[] {
+export function euclideanGates(pulses: number, steps: number): boolean[] {
   const pattern = new Array<number>(steps).fill(0);
   let bucket = 0;
   for (let i = 0; i < steps; i++) {
@@ -67,6 +70,23 @@ function euclideanGates(pulses: number, steps: number): boolean[] {
   return anchored.map((value) => value === 1);
 }
 
+/** Union of a primary and secondary Euclidean layer, with accent flags. */
+export function polyrhythmLayers(
+  primaryPulses: number,
+  secondaryPulses: number,
+  steps: number,
+): { gates: boolean[]; accents: boolean[] } {
+  const primary = euclideanGates(Math.max(1, Math.min(steps, primaryPulses)), steps);
+  const secondary =
+    secondaryPulses > 0
+      ? euclideanGates(Math.max(1, Math.min(steps, secondaryPulses)), steps)
+      : new Array<boolean>(steps).fill(false);
+  return {
+    gates: primary.map((on, step) => on || secondary[step]),
+    accents: primary.map((on, step) => on && secondary[step]),
+  };
+}
+
 export function buildArpSequence(notes: number[], params: ArpParams): ArpEvent[] {
   const sorted = [...new Set(notes)].sort((a, b) => a - b);
   if (sorted.length === 0) return [];
@@ -80,8 +100,13 @@ export function buildArpSequence(notes: number[], params: ArpParams): ArpEvent[]
   const steps = Math.max(4, Math.min(32, params.steps));
   const gate = Math.max(0.1, Math.min(1, params.gate));
 
+  const { gates, accents } = polyrhythmLayers(
+    params.euclideanPulses,
+    params.polyPulses,
+    steps,
+  );
+
   if (params.mode === 'euclidean') {
-    const gates = euclideanGates(Math.max(1, Math.min(steps, params.euclideanPulses)), steps);
     let cursor = 0;
     const events: ArpEvent[] = [];
     gates.forEach((on, step) => {
@@ -89,7 +114,7 @@ export function buildArpSequence(notes: number[], params: ArpParams): ArpEvent[]
       events.push({
         step,
         midi: expanded[cursor % expanded.length],
-        velocity: step % 4 === 0 ? 96 : 74,
+        velocity: accents[step] ? 112 : step % 4 === 0 ? 96 : 74,
         gate,
       });
       cursor += 1;
@@ -115,7 +140,10 @@ export function buildArpSequence(notes: number[], params: ArpParams): ArpEvent[]
   return Array.from({ length: steps }, (_, step) => ({
     step,
     midi: order[step % order.length],
-    velocity: step % 4 === 0 ? 96 : 72 + ((step * 5) % 18),
+    velocity: Math.min(
+      127,
+      (step % 4 === 0 ? 96 : 72 + ((step * 5) % 18)) + (accents[step] ? 18 : 0),
+    ),
     gate,
   }));
 }

@@ -4,6 +4,7 @@ import {
   arohaContour,
   avarohaContour,
   buildArpSequence,
+  euclideanGates,
   generatePakad,
 } from '../lib/arpeggiator';
 import { getScale } from '../lib/harmony';
@@ -33,6 +34,24 @@ describe('arpeggiator models', () => {
     const events = buildArpSequence([60, 64, 67], params({ mode: 'euclidean', euclideanPulses: 4, steps: 16 }));
     expect(events).toHaveLength(4);
     expect(events.map((event) => event.step)).toEqual([0, 4, 8, 12]);
+  });
+
+  it('layers a second Euclidean pulse for polyrhythm', () => {
+    const events = buildArpSequence(
+      [60, 64, 67],
+      params({ mode: 'euclidean', euclideanPulses: 4, polyPulses: 3, steps: 16 }),
+    );
+    const primary = euclideanGates(4, 16);
+    const secondary = euclideanGates(3, 16);
+    const union = primary.flatMap((on, step) => (on || secondary[step] ? [step] : []));
+    expect(events.map((event) => event.step)).toEqual(union);
+    expect(events.some((event) => event.velocity === 112)).toBe(true);
+  });
+
+  it('honours a custom pattern length', () => {
+    const events = buildArpSequence([60, 64, 67], params({ steps: 12 }));
+    expect(events).toHaveLength(12);
+    expect(Math.max(...events.map((event) => event.step))).toBe(11);
   });
 
   it('builds ascending and descending raga contours', () => {

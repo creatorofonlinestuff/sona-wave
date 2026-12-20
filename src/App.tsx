@@ -184,6 +184,7 @@ export default function App() {
   const [recording, setRecording] = useState(false);
   const [arpOn, setArpOn] = useState(false);
   const [arpParams, setArpParams] = useState<ArpParams>(DEFAULT_ARP_PARAMS);
+  const [guitarVoicing, setGuitarVoicing] = useState<number[]>([]);
   const [currentArpStep, setCurrentArpStep] = useState(0);
   const [sections, setSections] = useState<SongSection[]>(restored.song.sections);
   const [exportingSong, setExportingSong] = useState<'wav' | 'mp3' | 'midi' | null>(null);
@@ -567,9 +568,14 @@ export default function App() {
       () => engine.currentTime(),
       () => 60 / arrangementRef.current.bpm / 4,
       (step, time) => {
-        const sequence = buildArpSequence(arpSourceRef.current, arpParamsRef.current);
+        const params = arpParamsRef.current;
+        const sequence = buildArpSequence(arpSourceRef.current, params);
         if (sequence.length === 0) return;
-        const event = sequence[step % sequence.length];
+        const cycle = Math.max(4, Math.min(32, params.steps));
+        const localStep = step % cycle;
+        setCurrentArpStep(localStep);
+        const event = sequence.find((item) => item.step === localStep);
+        if (!event) return;
         const stepDuration = 60 / arrangementRef.current.bpm / 4;
         engine.playNote(
           event.midi,
@@ -578,13 +584,12 @@ export default function App() {
           'lead',
           time,
         );
-        setCurrentArpStep(step % 16);
       },
-      16,
+      Math.max(4, Math.min(32, arpParams.steps)),
     );
     scheduler.start();
     return () => scheduler.stop();
-  }, [arpOn, engine]);
+  }, [arpOn, engine, arpParams.steps]);
 
   useEffect(() => {
     if (!playing) return;
@@ -726,8 +731,10 @@ export default function App() {
   const arpSource = useMemo(() => {
     if (arpParams.mode === 'aroha') return arohaContour(getScale(scaleId), rootMidi);
     if (arpParams.mode === 'avaroha') return avarohaContour(getScale(scaleId), rootMidi);
-    return heldNotes.size > 0 ? [...heldNotes] : selectedChord?.notes ?? [];
-  }, [arpParams.mode, scaleId, rootMidi, heldNotes, selectedChord]);
+    if (heldNotes.size > 0) return [...heldNotes];
+    if (guitarVoicing.length > 0) return guitarVoicing;
+    return selectedChord?.notes ?? [];
+  }, [arpParams.mode, scaleId, rootMidi, heldNotes, guitarVoicing, selectedChord]);
   arpSourceRef.current = arpSource;
 
   const applyMathArrangement = useCallback(
@@ -965,7 +972,9 @@ export default function App() {
       setExportingSong(format);
       try {
         if (format === 'midi') {
-          const { tracks, tempoEvents } = songToMidiTracks(songSections);
+          const { tracks, tempoEvents } = songToMidiTracks(songSections, 480, (midi) =>
+            centsDeviation(midi, tuningConfig),
+          );
           const bytes = encodeMidi(tracks, songSections[0].arrangement.bpm, 480, tempoEvents);
           downloadBlob(
             new Blob([bytes], { type: 'audio/midi' }),
@@ -1230,6 +1239,7 @@ export default function App() {
               chord={selectedChord}
               rootMidi={rootMidi}
               tuningConfig={tuningConfig}
+              onVoicingChange={setGuitarVoicing}
               onStrum={(notes, direction, velocity) => void strumGuitar(notes, direction, velocity)}
             />
           ) : null}
@@ -1239,6 +1249,7 @@ export default function App() {
               className="span-5"
               chord={selectedChord}
               heldNotes={[...heldNotes]}
+              voicingNotes={guitarVoicing}
               scaleId={scaleId}
               rootMidi={rootMidi}
               params={arpParams}

@@ -37,4 +37,11 @@ describe('song arrangement timeline', () => {
     expect(drums!.notes.every((note) => note.startTick < totalTicks)).toBe(true);
     expect(Math.max(...drums!.notes.map((note) => note.startTick))).toBeGreaterThan(480 * 4);
   });
+
+  it('carries microtonal pitch bends into the song MIDI', () => {
+    const { tracks } = songToMidiTracks(sections, 480, (midi) => (midi % 12 === 0 ? 14 : 0));
+    const bent = tracks.flatMap((track) => track.notes).filter((note) => note.cents);
+    expect(bent.length).toBeGreaterThan(0);
+    expect(bent.every((note) => note.cents === 14)).toBe(true);
+  });
 });

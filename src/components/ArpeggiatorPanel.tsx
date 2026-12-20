@@ -16,6 +16,7 @@ export function ArpeggiatorPanel({
   className,
   chord,
   heldNotes,
+  voicingNotes,
   scaleId,
   rootMidi,
   params,
@@ -28,6 +29,7 @@ export function ArpeggiatorPanel({
   className?: string;
   chord: Chord | null;
   heldNotes: number[];
+  voicingNotes: number[];
   scaleId: string;
   rootMidi: number;
   params: ArpParams;
@@ -38,7 +40,14 @@ export function ArpeggiatorPanel({
   onLoadPakad: (notes: TrackNote[]) => void;
 }) {
   const scale = getScale(scaleId);
-  const sourceNotes = heldNotes.length > 0 ? heldNotes : chord?.notes ?? [];
+  const sourceLabel =
+    heldNotes.length > 0
+      ? 'held keys'
+      : voicingNotes.length > 0
+        ? 'guitar voicing'
+        : chord?.name ?? 'none';
+  const sourceNotes =
+    heldNotes.length > 0 ? heldNotes : voicingNotes.length > 0 ? voicingNotes : chord?.notes ?? [];
   const contour =
     params.mode === 'aroha'
       ? arohaContour(scale, rootMidi)
@@ -85,13 +94,13 @@ export function ArpeggiatorPanel({
       </div>
 
       <div className="steps" style={{ marginTop: 10 }} aria-label="Arpeggiator pattern preview">
-        {Array.from({ length: 16 }, (_, step) => {
+        {Array.from({ length: params.steps }, (_, step) => {
           const event = byStep.get(step);
           return (
             <div
               key={step}
-              className={`step${step % 4 === 0 ? ' is-downbeat' : ''}${event ? ' is-active' : ''}${arpOn && currentStep === step ? ' is-current' : ''}`}
-              title={event ? `${NOTE_NAMES[((event.midi % 12) + 12) % 12]} · MIDI ${event.midi}` : 'rest'}
+              className={`step${step % 4 === 0 ? ' is-downbeat' : ''}${event ? ' is-active' : ''}${event && event.velocity >= 100 ? ' is-accent' : ''}${arpOn && currentStep === step ? ' is-current' : ''}`}
+              title={event ? `${NOTE_NAMES[((event.midi % 12) + 12) % 12]} · MIDI ${event.midi} · vel ${event.velocity}` : 'rest'}
             />
           );
         })}
@@ -116,6 +125,14 @@ export function ArpeggiatorPanel({
           format={(value) => `${Math.round(value * 100)}%`}
         />
         <Slider
+          label="Steps"
+          value={params.steps}
+          min={4}
+          max={32}
+          step={1}
+          onChange={(value) => onParamsChange({ steps: value })}
+        />
+        <Slider
           label="Euclidean pulses"
           value={params.euclideanPulses}
           min={1}
@@ -123,6 +140,15 @@ export function ArpeggiatorPanel({
           step={1}
           disabled={params.mode !== 'euclidean'}
           onChange={(value) => onParamsChange({ euclideanPulses: value })}
+        />
+        <Slider
+          label="Poly layer"
+          value={params.polyPulses}
+          min={0}
+          max={7}
+          step={1}
+          onChange={(value) => onParamsChange({ polyPulses: value })}
+          format={(value) => (value === 0 ? 'off' : `${value} · ${params.euclideanPulses}`)}
         />
       </div>
 
@@ -135,16 +161,14 @@ export function ArpeggiatorPanel({
           <Icon name="sparkles" size={12} />
           Generate Pakad phrase
         </button>
-        <span className="tag">
-          source · {heldNotes.length > 0 ? 'held keys' : chord?.name ?? 'none'}
-        </span>
+        <span className="tag">source · {sourceLabel}</span>
       </div>
 
       <details className="math-details">
         <summary>How this is calculated</summary>
         <p className="math-formula">
           {params.mode === 'euclidean'
-            ? `E(${params.euclideanPulses}, 16) onset gates`
+            ? `E(${params.euclideanPulses}, ${params.steps})${params.polyPulses ? ` ∪ E(${params.polyPulses}, ${params.steps})` : ''} onset gates`
             : params.mode === 'converge'
               ? 'low, high, low+1, high−1 …'
               : params.mode === 'aroha' || params.mode === 'avaroha'
