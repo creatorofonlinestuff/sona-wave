@@ -1,5 +1,15 @@
 import { TuningConfig, buildTuningConfig, frequencyForMidi } from '../tuning';
 import { karplusStrong } from './karplus';
+import {
+  CrossfadeCurve,
+  DECK_PRESETS,
+  DEFAULT_DECK_PARAMS,
+  DeckId,
+  DeckParams,
+  crossfadeGains,
+  pingPongDelaySeconds,
+  tapeCurve,
+} from '../djMixer';
 
 export type WaveName = 'sine' | 'triangle' | 'sawtooth' | 'square' | 'custom';
 export type FilterKind = 'lowpass' | 'highpass';
@@ -93,6 +103,20 @@ interface Voice {
   release: number;
 }
 
+interface DeckChannel {
+  input: GainNode;
+  eqLow: BiquadFilterNode;
+  eqMid: BiquadFilterNode;
+  eqHigh: BiquadFilterNode;
+  shaper: WaveShaperNode;
+  level: GainNode;
+  crossfade: GainNode;
+  delaySend: GainNode;
+  reverbSend: GainNode;
+  delayL: DelayNode;
+  delayR: DelayNode;
+}
+
 type AudioContextCtor = typeof AudioContext;
 
 function getAudioContextCtor(): AudioContextCtor | null {
@@ -156,6 +180,15 @@ export class SonaEngine {
   private drone: { oscillators: OscillatorNode[]; gain: GainNode; multipliers: number[] } | null = null;
   private droneLevelDb = -30;
   private droneDucked = false;
+  private masterInput: GainNode | null = null;
+  private decks = new Map<DeckId, DeckChannel>();
+  private deckParams: Record<DeckId, DeckParams> = {
+    A: { ...DEFAULT_DECK_PARAMS },
+    B: { ...DECK_PRESETS.B },
+  };
+  private crossfaderPosition = 0.5;
+  private crossfadeCurve: CrossfadeCurve = 'equal-power';
+  private deckTempo = 96;
 
   isReady(): boolean {
     return this.ctx !== null;
@@ -255,8 +288,18 @@ export class SonaEngine {
   }
 
   pluckString(midi: number, velocity = 0.8, when?: number, cents = 0): void {
+    this.pluckInto(this.voiceBus, midi, velocity, when, cents);
+  }
+
+  private pluckInto(
+    destination: AudioNode | null,
+    midi: number,
+    velocity = 0.8,
+    when?: number,
+    cents = 0,
+  ): void {
     const ctx = this.ctx;
-    if (!ctx || !this.voiceBus) return;
+    if (!ctx || !destination) return;
     const start = Math.max(ctx.currentTime, when ?? ctx.currentTime);
     const frequency = frequencyForMidi(midi, this.tuning) * Math.pow(2, cents / 1200);
     const samples = karplusStrong({
@@ -277,7 +320,7 @@ export class SonaEngine {
     filter.frequency.value = 5200;
     const gain = ctx.createGain();
     gain.gain.value = Math.max(0.05, Math.min(1, velocity)) * 0.8;
-    source.connect(filter).connect(gain).connect(this.voiceBus);
+    source.connect(filter).connect(gain).connect(destination);
     source.start(start);
   }
 
@@ -359,6 +402,7 @@ export class SonaEngine {
     this.mixBus.connect(reverbSend).connect(convolver).connect(this.reverbReturn);
 
     const masterInput = ctx.createGain();
+    this.masterInput = masterInput;
     this.mixBus.connect(masterInput);
     this.reverbReturn.connect(masterInput);
 
@@ -519,9 +563,11 @@ export class SonaEngine {
     velocity: number,
     preset: VoicePreset,
     start: number,
+    destination?: AudioNode,
   ): Voice | null {
     const ctx = this.ctx;
-    if (!ctx || !this.voiceBus) return null;
+    const bus = destination ?? this.voiceBus;
+    if (!ctx || !bus) return null;
 
     const base = { ...this.params, ...PRESET_OVERRIDES[preset] };
     const freq = frequencyForMidi(midi, this.tuning);
@@ -558,7 +604,7 @@ export class SonaEngine {
 
     oscA.connect(gainA).connect(filter);
     oscB.connect(gainB).connect(filter);
-    filter.connect(gain).connect(this.voiceBus);
+    filter.connect(gain).connect(bus);
     oscA.start(start);
     oscB.start(start);
 
@@ -621,6 +667,172 @@ export class SonaEngine {
     });
   }
 
+  setDeckTempo(bpm: number): void {
+    this.deckTempo = Math.max(30, bpm);
+    const delay = pingPongDelaySeconds(this.deckTempo, '1/8d');
+    const now = this.currentTime();
+    for (const channel of this.decks.values()) {
+      channel.delayL.delayTime.setTargetAtTime(delay, now, 0.05);
+      channel.delayR.delayTime.setTargetAtTime(delay, now, 0.05);
+    }
+  }
+
+  setCrossfader(position: number, curve: CrossfadeCurve = 'equal-power'): void {
+    this.crossfaderPosition = position;
+    this.crossfadeCurve = curve;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const gains = crossfadeGains(position, curve);
+    this.decks.get('A')?.crossfade.gain.setTargetAtTime(gains.a, ctx.currentTime, 0.03);
+    this.decks.get('B')?.crossfade.gain.setTargetAtTime(gains.b, ctx.currentTime, 0.03);
+  }
+
+  setDeckParams(deck: DeckId, patch: Partial<DeckParams>): void {
+    this.deckParams[deck] = { ...this.deckParams[deck], ...patch };
+    const channel = this.ensureDeck(deck);
+    if (channel) this.applyDeckParams(deck, channel);
+  }
+
+  getDeckParams(deck: DeckId): DeckParams {
+    return { ...this.deckParams[deck] };
+  }
+
+  playNoteOnDeck(
+    deck: DeckId,
+    midi: number,
+    duration: number,
+    velocity = 0.8,
+    preset: VoicePreset = 'synth',
+    when?: number,
+  ): void {
+    const ctx = this.ctx;
+    const channel = this.ensureDeck(deck);
+    if (!ctx || !channel) return;
+    const start = Math.max(ctx.currentTime, when ?? ctx.currentTime);
+    const voice = this.createVoice(midi, velocity, preset, start, channel.input);
+    if (!voice) return;
+    this.scheduledVoices.add(voice);
+    this.releaseVoice(voice, voice.release, start + Math.max(0.03, duration), () => {
+      this.scheduledVoices.delete(voice);
+    });
+  }
+
+  playDrumOnDeck(deck: DeckId, kind: DrumKind, velocity = 0.8, when?: number): void {
+    const channel = this.ensureDeck(deck);
+    if (channel) this.triggerDrum(channel.input, kind, velocity, when);
+  }
+
+  pluckStringOnDeck(deck: DeckId, midi: number, velocity = 0.8, when?: number, cents = 0): void {
+    const channel = this.ensureDeck(deck);
+    if (channel) this.pluckInto(channel.input, midi, velocity, when, cents);
+  }
+
+  getLimiterReduction(): number {
+    return this.limiter?.reduction ?? 0;
+  }
+
+  private applyDeckParams(deck: DeckId, channel: DeckChannel): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const params = this.deckParams[deck];
+    const now = ctx.currentTime;
+    channel.eqLow.gain.setTargetAtTime(params.eqLow, now, 0.02);
+    channel.eqMid.gain.setTargetAtTime(params.eqMid, now, 0.02);
+    channel.eqHigh.gain.setTargetAtTime(params.eqHigh, now, 0.02);
+    channel.shaper.curve = tapeCurve(params.drive);
+    channel.level.gain.setTargetAtTime(Math.max(0.0001, params.level), now, 0.02);
+    channel.delaySend.gain.setTargetAtTime(params.delay * 0.7, now, 0.02);
+    channel.reverbSend.gain.setTargetAtTime(params.reverb * 0.6, now, 0.02);
+    const gains = crossfadeGains(this.crossfaderPosition, this.crossfadeCurve);
+    channel.crossfade.gain.setTargetAtTime(deck === 'A' ? gains.a : gains.b, now, 0.03);
+  }
+
+  private ensureDeck(deck: DeckId): DeckChannel | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterInput) return null;
+    const existing = this.decks.get(deck);
+    if (existing) return existing;
+
+    const input = ctx.createGain();
+    const eqLow = ctx.createBiquadFilter();
+    eqLow.type = 'lowshelf';
+    eqLow.frequency.value = 140;
+    const eqMid = ctx.createBiquadFilter();
+    eqMid.type = 'peaking';
+    eqMid.frequency.value = 900;
+    eqMid.Q.value = 1.6;
+    const eqHigh = ctx.createBiquadFilter();
+    eqHigh.type = 'highshelf';
+    eqHigh.frequency.value = 5600;
+    const shaper = ctx.createWaveShaper();
+    shaper.oversample = '2x';
+    const level = ctx.createGain();
+    const crossfade = ctx.createGain();
+
+    input.connect(eqLow).connect(eqMid).connect(eqHigh).connect(shaper).connect(level);
+    level.connect(crossfade).connect(this.masterInput);
+
+    const delaySend = ctx.createGain();
+    const delayL = ctx.createDelay(1.5);
+    const delayR = ctx.createDelay(1.5);
+    const delayTime = pingPongDelaySeconds(this.deckTempo, '1/8d');
+    delayL.delayTime.value = delayTime;
+    delayR.delayTime.value = delayTime;
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.34;
+    const damp = ctx.createBiquadFilter();
+    damp.type = 'lowpass';
+    damp.frequency.value = 3400;
+    const delayMerge = ctx.createChannelMerger(2);
+    level.connect(delaySend).connect(delayL);
+    delayL.connect(delayMerge, 0, 0);
+    delayL.connect(delayR);
+    delayR.connect(delayMerge, 0, 1);
+    delayR.connect(damp).connect(feedback).connect(delayL);
+    delayMerge.connect(crossfade);
+
+    const reverbSend = ctx.createGain();
+    const reverbHp = ctx.createBiquadFilter();
+    reverbHp.type = 'highpass';
+    reverbHp.frequency.value = 360;
+    const convolver = ctx.createConvolver();
+    convolver.buffer = this.createShimmerImpulse(ctx, 3.6);
+    const reverbReturn = ctx.createGain();
+    reverbReturn.gain.value = 0.8;
+    level.connect(reverbSend).connect(reverbHp).connect(convolver).connect(reverbReturn).connect(crossfade);
+
+    const channel: DeckChannel = {
+      input,
+      eqLow,
+      eqMid,
+      eqHigh,
+      shaper,
+      level,
+      crossfade,
+      delaySend,
+      reverbSend,
+      delayL,
+      delayR,
+    };
+    this.decks.set(deck, channel);
+    this.applyDeckParams(deck, channel);
+    return channel;
+  }
+
+  private createShimmerImpulse(ctx: AudioContext, seconds: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = buffer.getChannelData(channel);
+      for (let index = 0; index < length; index++) {
+        const t = index / length;
+        const airy = Math.pow(1 - t, 2.2);
+        data[index] = (Math.random() * 2 - 1) * airy * 0.5 + Math.sin(index * 0.012) * airy * 0.05;
+      }
+    }
+    return buffer;
+  }
+
   stopAll(): void {
     for (const midi of [...this.voices.keys()]) this.noteOff(midi, 0.05);
     for (const voice of [...this.scheduledVoices]) {
@@ -630,8 +842,12 @@ export class SonaEngine {
   }
 
   playDrum(kind: DrumKind, velocity = 0.8, when?: number): void {
+    if (this.drumBus) this.triggerDrum(this.drumBus, kind, velocity, when);
+  }
+
+  private triggerDrum(bus: GainNode, kind: DrumKind, velocity = 0.8, when?: number): void {
     const ctx = this.ctx;
-    if (!ctx || !this.drumBus) return;
+    if (!ctx) return;
     const now = Math.max(ctx.currentTime, when ?? ctx.currentTime);
 
     if (kind === 'kick') {
@@ -642,7 +858,7 @@ export class SonaEngine {
       osc.frequency.exponentialRampToValueAtTime(44, now + 0.12);
       gain.gain.setValueAtTime(Math.max(0.001, velocity), now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.3);
-      osc.connect(gain).connect(this.drumBus);
+      osc.connect(gain).connect(bus);
       osc.start(now);
       osc.stop(now + 0.32);
       return;
@@ -660,7 +876,7 @@ export class SonaEngine {
       filter.Q.value = 0.7;
       gain.gain.setValueAtTime(Math.max(0.001, velocity * 0.6), now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
-      source.connect(filter).connect(gain).connect(this.drumBus);
+      source.connect(filter).connect(gain).connect(bus);
       source.start(now);
       source.stop(now + 0.2);
       const body = ctx.createOscillator();
@@ -669,7 +885,7 @@ export class SonaEngine {
       body.frequency.setValueAtTime(190, now);
       bodyGain.gain.setValueAtTime(velocity * 0.35, now);
       bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.1);
-      body.connect(bodyGain).connect(this.drumBus);
+      body.connect(bodyGain).connect(bus);
       body.start(now);
       body.stop(now + 0.12);
       return;
@@ -680,7 +896,7 @@ export class SonaEngine {
       filter.frequency.value = 7200;
       gain.gain.setValueAtTime(Math.max(0.001, velocity * 0.32), now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.05);
-      source.connect(filter).connect(gain).connect(this.drumBus);
+      source.connect(filter).connect(gain).connect(bus);
       source.start(now);
       source.stop(now + 0.06);
       return;
@@ -692,7 +908,7 @@ export class SonaEngine {
     filter.Q.value = 1.4;
     gain.gain.setValueAtTime(Math.max(0.001, velocity * 0.5), now);
     gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
-    source.connect(filter).connect(gain).connect(this.drumBus);
+    source.connect(filter).connect(gain).connect(bus);
     source.start(now);
     source.stop(now + 0.16);
     const ring = ctx.createOscillator();
@@ -702,7 +918,7 @@ export class SonaEngine {
     ring.frequency.exponentialRampToValueAtTime(180, now + 0.1);
     ringGain.gain.setValueAtTime(velocity * 0.28, now);
     ringGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
-    ring.connect(ringGain).connect(this.drumBus);
+    ring.connect(ringGain).connect(bus);
     ring.start(now);
     ring.stop(now + 0.17);
   }

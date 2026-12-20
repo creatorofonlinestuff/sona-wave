@@ -8,6 +8,7 @@ import {
   SynthParams,
 } from './lib/audio/engine';
 import {
+  ExportTarget,
   StudioExport,
   renderArrangementPcm,
   renderArrangementWav,
@@ -15,6 +16,16 @@ import {
 } from './lib/audio/offline';
 import { encodeMp3 } from './lib/audio/mp3';
 import { LookaheadScheduler } from './lib/audio/scheduler';
+import {
+  CrossfadeCurve,
+  DECK_PRESETS,
+  DEFAULT_DECK_PARAMS,
+  DeckId,
+  DeckParams,
+} from './lib/djMixer';
+import { JugalbandiAnswer, JugalbandiMode, generateJugalbandiAnswer } from './lib/jugalbandi';
+import { buildNotationCard } from './lib/notation';
+import { buildStemPack } from './lib/stems';
 import { downloadBlob, slugify } from './lib/download';
 import { encodeWav } from './lib/wav';
 import { SharedSession, encodeSession, sessionFromUrlHash } from './lib/share';
@@ -69,8 +80,10 @@ import {
 import { ArpeggiatorPanel } from './components/ArpeggiatorPanel';
 import { CommandAction, CommandPalette } from './components/CommandPalette';
 import { DiscoveryPanel } from './components/DiscoveryPanel';
+import { DJMixerPanel } from './components/DJMixerPanel';
 import { GuitarPanel } from './components/GuitarPanel';
 import { HarmonyPanel } from './components/HarmonyPanel';
+import { JugalbandiPanel } from './components/JugalbandiPanel';
 import { MasteringPanel } from './components/MasteringPanel';
 import { MathLab } from './components/MathLab';
 import { MicPanel } from './components/MicPanel';
@@ -81,6 +94,7 @@ import { ProducerPanel } from './components/ProducerPanel';
 import { ProvenancePanel } from './components/ProvenancePanel';
 import { SequencerPanel } from './components/SequencerPanel';
 import { SketchBar } from './components/SketchBar';
+import { StemExportPanel } from './components/StemExportPanel';
 import { StudioHeader } from './components/StudioHeader';
 import { SynthPanel } from './components/SynthPanel';
 import { TimelinePanel } from './components/TimelinePanel';
@@ -188,6 +202,21 @@ export default function App() {
   const [currentArpStep, setCurrentArpStep] = useState(0);
   const [sections, setSections] = useState<SongSection[]>(restored.song.sections);
   const [exportingSong, setExportingSong] = useState<'wav' | 'mp3' | 'midi' | null>(null);
+  const [deckParams, setDeckParams] = useState<Record<DeckId, DeckParams>>({
+    A: { ...DEFAULT_DECK_PARAMS },
+    B: { ...DECK_PRESETS.B },
+  });
+  const [crossfader, setCrossfader] = useState(0.5);
+  const [crossfadeCurve, setCrossfadeCurve] = useState<CrossfadeCurve>('equal-power');
+  const [deckPlaying, setDeckPlaying] = useState<Record<DeckId, boolean>>({ A: false, B: false });
+  const [deckBArrangement, setDeckBArrangement] = useState<Arrangement>(() =>
+    generateArrangement(INITIAL_VIBE, 11),
+  );
+  const [jugalbandiArmed, setJugalbandiArmed] = useState(false);
+  const [jugalbandiMode, setJugalbandiMode] = useState<JugalbandiMode>('answer');
+  const [jugalbandiCall, setJugalbandiCall] = useState<TrackNote[]>([]);
+  const [jugalbandiAnswer, setJugalbandiAnswer] = useState<JugalbandiAnswer | null>(null);
+  const [exportingStems, setExportingStems] = useState<'wav' | 'flac' | null>(null);
 
   const [synth, setSynth] = useState<SynthParams>(restored.patch.synth);
   const [master, setMaster] = useState<MasterParams>(restored.patch.master);
@@ -223,6 +252,9 @@ export default function App() {
   const captureStep = useRef(0);
   const arrangementRef = useRef(arrangement);
   arrangementRef.current = arrangement;
+  const deckBRef = useRef(deckBArrangement);
+  deckBRef.current = deckBArrangement;
+  const jugalbandiStep = useRef(0);
   const arpParamsRef = useRef(arpParams);
   arpParamsRef.current = arpParams;
   const arpSourceRef = useRef<number[]>([]);
@@ -310,6 +342,19 @@ export default function App() {
   useEffect(() => {
     engine.setMasterParams(master);
   }, [engine, master]);
+
+  useEffect(() => {
+    engine.setCrossfader(crossfader, crossfadeCurve);
+  }, [engine, crossfader, crossfadeCurve]);
+
+  useEffect(() => {
+    engine.setDeckParams('A', deckParams.A);
+    engine.setDeckParams('B', deckParams.B);
+  }, [engine, deckParams]);
+
+  useEffect(() => {
+    engine.setDeckTempo(arrangement.bpm);
+  }, [engine, arrangement.bpm]);
 
   const ensureAudio = useCallback(async (): Promise<boolean> => {
     try {
@@ -649,6 +694,23 @@ export default function App() {
     [recording, notify],
   );
 
+  const captureJugalbandi = useCallback(
+    (midi: number) => {
+      if (!jugalbandiArmed) return;
+      const step = jugalbandiStep.current % 64;
+      jugalbandiStep.current += 1;
+      setJugalbandiCall((previous) => [
+        ...previous,
+        { step, midi, length: 1, velocity: 84, offset: 0 },
+      ]);
+      if (jugalbandiStep.current >= 64) {
+        setJugalbandiArmed(false);
+        notify('Four-bar call captured · improvise an answer');
+      }
+    },
+    [jugalbandiArmed, notify],
+  );
+
   const captureNote = useCallback(
     (midi: number) => {
       const step = captureStep.current % 16;
@@ -657,9 +719,10 @@ export default function App() {
         ...previous,
         melody: [...previous.melody, { step, midi, length: 1, velocity: 76, offset: 0 }],
       }));
+      captureJugalbandi(midi);
       notify(`Captured ${noteName(midi)} at step ${step + 1}`);
     },
-    [notify],
+    [notify, captureJugalbandi],
   );
 
   const noteOn = useCallback(
@@ -670,9 +733,10 @@ export default function App() {
         engine.noteOn(midi, velocity, 'synth');
         setHeldNotes((previous) => new Set(previous).add(midi));
         recordNote(midi);
+        captureJugalbandi(midi);
       });
     },
-    [engine, ensureAudio, recordNote],
+    [engine, ensureAudio, recordNote, captureJugalbandi],
   );
 
   const noteOff = useCallback(
@@ -831,10 +895,11 @@ export default function App() {
       const ordered = direction === 'down' ? notes : [...notes].reverse();
       ordered.forEach((note, index) => {
         engine.pluckString(note.midi, velocity, start + index * 0.018, note.cents);
+        captureJugalbandi(note.midi);
       });
       if (recording && ordered.length > 0) recordNote(ordered[0].midi);
     },
-    [ensureAudio, engine, recording, recordNote],
+    [ensureAudio, engine, recording, recordNote, captureJugalbandi],
   );
 
   const triggerPercussion = useCallback(
@@ -1004,6 +1069,183 @@ export default function App() {
     [sections, arrangement, notify],
   );
 
+  const notationCard = useMemo(
+    () =>
+      buildNotationCard(arrangement, {
+        tuningLabel: tuning === 'just' ? '22-Shruti JI' : '12-TET',
+      }),
+    [arrangement, tuning],
+  );
+
+  const toggleDeck = useCallback(
+    async (deck: DeckId) => {
+      if (deckPlaying[deck]) {
+        setDeckPlaying((previous) => ({ ...previous, [deck]: false }));
+        return;
+      }
+      if (!(await ensureAudio())) return;
+      setDeckPlaying((previous) => ({ ...previous, [deck]: true }));
+    },
+    [deckPlaying, ensureAudio],
+  );
+
+  useEffect(() => {
+    const active = (['A', 'B'] as const).filter((deck) => deckPlaying[deck]);
+    if (active.length === 0) return;
+    const schedulers: LookaheadScheduler[] = [];
+    for (const deck of active) {
+      const currentArrangement = () => (deck === 'A' ? arrangementRef.current : deckBRef.current);
+      const scheduler = new LookaheadScheduler(
+        () => engine.currentTime(),
+        (step) => {
+          const current = currentArrangement();
+          const base = 60 / current.bpm / 4;
+          return base * (step % 2 === 0 ? 1 + current.swing : 1 - current.swing);
+        },
+        (step, time) => {
+          const current = currentArrangement();
+          const base = 60 / current.bpm / 4;
+          for (const kind of ['kick', 'snare', 'hat', 'tabla'] as const) {
+            const velocity = current.drums[kind][step] ?? 0;
+            if (velocity > 0) engine.playDrumOnDeck(deck, kind, velocity, time);
+          }
+          for (const note of current.chords) {
+            if (note.step === step) {
+              engine.playNoteOnDeck(deck, note.midi, note.length * base * 0.92, note.velocity / 127, 'chord', time);
+            }
+          }
+          for (const note of current.bass) {
+            if (note.step === step) {
+              engine.playNoteOnDeck(deck, note.midi, note.length * base * 0.9, note.velocity / 127, 'bass', time);
+            }
+          }
+          for (const note of current.melody) {
+            if (note.step === step) {
+              engine.playNoteOnDeck(deck, note.midi, note.length * base * 0.88, note.velocity / 127, 'lead', time);
+            }
+          }
+        },
+        arrangementRef.current.steps,
+      );
+      scheduler.start();
+      schedulers.push(scheduler);
+    }
+    return () => schedulers.forEach((scheduler) => scheduler.stop());
+  }, [deckPlaying, engine]);
+
+  const updateDeck = useCallback((deck: DeckId, patch: Partial<DeckParams>) => {
+    setDeckParams((previous) => ({ ...previous, [deck]: { ...previous[deck], ...patch } }));
+  }, []);
+
+  const swapDecks = useCallback(() => {
+    setDeckBArrangement(arrangementRef.current);
+    notify('Deck B loaded with the current pattern');
+  }, [notify]);
+
+  const regenerateDeckB = useCallback(() => {
+    setDeckBArrangement(generateArrangement(vibe, seed + 11));
+    notify('Deck B raga variation generated');
+  }, [vibe, seed, notify]);
+
+  const toggleJugalbandiArm = useCallback(() => {
+    setJugalbandiArmed((previous) => {
+      if (!previous) {
+        jugalbandiStep.current = 0;
+        setJugalbandiCall([]);
+        setJugalbandiAnswer(null);
+      }
+      return !previous;
+    });
+  }, []);
+
+  const clearJugalbandi = useCallback(() => {
+    jugalbandiStep.current = 0;
+    setJugalbandiCall([]);
+    setJugalbandiAnswer(null);
+  }, []);
+
+  const generateJugalbandi = useCallback(() => {
+    const answer = generateJugalbandiAnswer({
+      call: jugalbandiCall,
+      scaleId,
+      rootMidi,
+      seed,
+      mode: jugalbandiMode,
+      grid: 64,
+    });
+    setJugalbandiAnswer(answer);
+    notify(answer.summary);
+  }, [jugalbandiCall, scaleId, rootMidi, seed, jugalbandiMode, notify]);
+
+  const playJugalbandi = useCallback(async () => {
+    if (!jugalbandiAnswer) return;
+    if (!(await ensureAudio())) return;
+    const base = 60 / arrangementRef.current.bpm / 4;
+    const start = engine.currentTime() + 0.08;
+    for (const note of jugalbandiAnswer.phrase) {
+      engine.playNote(note.midi, note.length * base * 0.9, note.velocity / 127, 'lead', start + note.step * base);
+    }
+  }, [jugalbandiAnswer, ensureAudio, engine]);
+
+  const commitJugalbandi = useCallback(() => {
+    if (!jugalbandiAnswer) return;
+    setArrangement((previous) => {
+      const byStep = new Map<number, TrackNote>();
+      for (const note of jugalbandiAnswer.phrase) {
+        byStep.set(note.step % 16, {
+          ...note,
+          step: note.step % 16,
+          length: Math.min(note.length, 4),
+        });
+      }
+      const melody = [...previous.melody];
+      for (const note of byStep.values()) {
+        const index = melody.findIndex((existing) => existing.step === note.step);
+        if (index >= 0) melody[index] = note;
+        else melody.push(note);
+      }
+      return { ...previous, melody };
+    });
+    notify('Answer written to the melody lane');
+  }, [jugalbandiAnswer, notify]);
+
+  const handleStemExport = useCallback(
+    async (format: 'wav' | 'flac') => {
+      setExportingStems(format);
+      try {
+        const targets: Array<{ name: string; target: ExportTarget }> = [
+          { name: '01-master', target: 'master' },
+          { name: '02-drums', target: 'drums' },
+          { name: '03-bass', target: 'bass' },
+          { name: '04-chords', target: 'chords' },
+          { name: '05-melody', target: 'melody' },
+        ];
+        const stems = [];
+        for (const item of targets) {
+          const pcm = await renderArrangementPcm(arrangement, item.target, 4);
+          stems.push({ name: item.name, pcm });
+        }
+        const bytes = buildStemPack({
+          arrangement,
+          stems,
+          format,
+          card: notationCard,
+          tuningLabel: tuning === 'just' ? '22-Shruti JI' : '12-TET',
+        });
+        downloadBlob(
+          new Blob([bytes], { type: 'application/zip' }),
+          `sonawave-${slugify(arrangement.title)}-${format}-stems.zip`,
+        );
+        notify(`${format.toUpperCase()} stem pack ready`);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Stem export failed');
+      } finally {
+        setExportingStems(null);
+      }
+    },
+    [arrangement, notationCard, tuning, notify],
+  );
+
   const shareSession = useCallback(async (): Promise<string> => {
     const url = `${window.location.origin}${window.location.pathname}#s=${encodeSession(sessionSnapshot)}`;
     try {
@@ -1024,6 +1266,7 @@ export default function App() {
   }, []);
 
   const getGainReduction = useCallback(() => engine.getCompressorReduction(), [engine]);
+  const getLimiterReduction = useCallback(() => engine.getLimiterReduction(), [engine]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1100,6 +1343,20 @@ export default function App() {
     { id: 'export-wav', label: 'Bounce master WAV', hint: 'Export', icon: 'fileAudio', run: () => void handleExport('master') },
     { id: 'export-mp3', label: 'Bounce MP3', hint: 'Export', icon: 'fileAudio', run: () => void handleExport('mp3') },
     { id: 'export-midi', label: 'Export multi-track MIDI', hint: 'Export', icon: 'fileMidi', run: () => void handleExport('midi') },
+    {
+      id: 'export-stems',
+      label: 'Export WAV stem pack',
+      hint: 'Export',
+      icon: 'layers',
+      run: () => void handleStemExport('wav'),
+    },
+    {
+      id: 'jugalbandi',
+      label: 'Compose jugalbandi answer',
+      hint: 'Co-pilot',
+      icon: 'sparkles',
+      run: generateJugalbandi,
+    },
     ...VIBE_PRESETS.map((preset, index) => ({
       id: `preset-${preset.id}`,
       label: `Load ${preset.label} preset`,
@@ -1261,6 +1518,25 @@ export default function App() {
             />
           ) : null}
 
+          {mode === 'instruments' ? (
+            <JugalbandiPanel
+              className="span-7"
+              call={jugalbandiCall}
+              answer={jugalbandiAnswer}
+              armed={jugalbandiArmed}
+              mode={jugalbandiMode}
+              scaleName={getScale(scaleId).name}
+              thaatName={thaatName}
+              rootMidi={rootMidi}
+              onArmToggle={toggleJugalbandiArm}
+              onClear={clearJugalbandi}
+              onMode={setJugalbandiMode}
+              onGenerate={generateJugalbandi}
+              onPlay={() => void playJugalbandi()}
+              onCommit={commitJugalbandi}
+            />
+          ) : null}
+
           {mode === 'mastering' ? (
             <MusicCheckPanel
               className="span-12 order-first"
@@ -1340,6 +1616,35 @@ export default function App() {
           ) : null}
 
           {mode === 'mastering' ? (
+            <DJMixerPanel
+              className="span-12"
+              theme={theme}
+              crossfader={crossfader}
+              onCrossfader={setCrossfader}
+              curve={crossfadeCurve}
+              onCurve={setCrossfadeCurve}
+              deckParams={deckParams}
+              onDeckChange={updateDeck}
+              playing={deckPlaying}
+              onToggleDeck={(deck) => void toggleDeck(deck)}
+              deckLabels={{
+                A: getScale(arrangement.scaleId).name,
+                B: getScale(deckBArrangement.scaleId).name,
+              }}
+              onSwap={swapDecks}
+              onRegenerateB={regenerateDeckB}
+              limiterCeiling={master.limiterCeiling}
+              onLimiterCeiling={(value) => updateMaster({ limiterCeiling: value })}
+              analyser={analyser}
+              left={leftAnalyser}
+              right={rightAnalyser}
+              sampleRate={sampleRate}
+              getGainReduction={getLimiterReduction}
+              bpm={arrangement.bpm}
+            />
+          ) : null}
+
+          {mode === 'mastering' ? (
             <ProvenancePanel
               className="span-12"
               arrangement={arrangement}
@@ -1347,6 +1652,15 @@ export default function App() {
               onRestoreSession={(restored) =>
                 restoreSharedSession(restored, 'Session restored from vault')
               }
+            />
+          ) : null}
+
+          {mode === 'mastering' ? (
+            <StemExportPanel
+              className="span-12"
+              card={notationCard}
+              exporting={exportingStems}
+              onExport={(format) => void handleStemExport(format)}
             />
           ) : null}
 
