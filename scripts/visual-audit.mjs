@@ -31,10 +31,10 @@ for (const { width, height, suffix } of viewports) {
   const viewport = { width, height };
   await capture(viewport, `sketch-${suffix}`);
   await capture(viewport, `instruments-${suffix}`, (page) =>
-    page.getByRole('button', { name: 'Instruments' }).click(),
+    page.getByRole('radio', { name: 'Instruments' }).click(),
   );
   await capture(viewport, `mastering-${suffix}`, (page) =>
-    page.getByRole('button', { name: 'Mastering' }).click(),
+    page.getByRole('radio', { name: 'Music Check' }).click(),
   );
   await capture(viewport, `palette-${suffix}`, (page) =>
     page.getByRole('button', { name: 'Open palette studio' }).click(),
@@ -45,15 +45,16 @@ const desktop = { width: 1440, height: 900 };
 await capture(
   desktop,
   'instruments-desktop-full',
-  (page) => page.getByRole('button', { name: 'Instruments' }).click(),
+  (page) => page.getByRole('radio', { name: 'Instruments' }).click(),
   true,
 );
 await capture(
   desktop,
   'mastering-desktop-full',
-  (page) => page.getByRole('button', { name: 'Mastering' }).click(),
+  (page) => page.getByRole('radio', { name: 'Music Check' }).click(),
   true,
 );
 
 console.log(captured.join('\n'));
 await browser.close();
+

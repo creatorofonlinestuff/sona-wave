@@ -1,23 +1,34 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
+import { ArrowDown, ArrowUp, RotateCcw, Sparkles } from 'lucide-react';
 import { Chord, NOTE_NAMES } from '../lib/harmony';
 import { GUITAR_TUNINGS, findChordVoicing, noteAtFret } from '../lib/guitar';
-import { Icon } from './Icon';
-import { Slider } from './ui';
+import { TuningConfig, centsDeviation, swaraForPc } from '../lib/tuning';
+import { Badge, Slider } from './kit';
 
 const FRETS = 24;
 const MARKERS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
+const DOUBLE_MARKERS = new Set([12, 24]);
 
 export function GuitarPanel({
   className,
   chord,
+  rootMidi,
+  tuningConfig,
   onStrum,
 }: {
   className?: string;
   chord: Chord | null;
-  onStrum: (notes: Array<{ midi: number; cents: number }>, direction: 'down' | 'up') => void;
+  rootMidi: number;
+  tuningConfig: TuningConfig;
+  onStrum: (
+    notes: Array<{ midi: number; cents: number }>,
+    direction: 'down' | 'up',
+    velocity: number,
+  ) => void;
 }) {
   const [tuningId, setTuningId] = useState('standard');
   const [bend, setBend] = useState(0);
+  const [velocity, setVelocity] = useState(0.75);
   const [frets, setFrets] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [lastCell, setLastCell] = useState<string | null>(null);
 
@@ -25,12 +36,13 @@ export function GuitarPanel({
   const chordPcs = chord
     ? [...new Set(chord.notes.map((note) => ((note % 12) + 12) % 12))]
     : [];
+  const rootPc = ((rootMidi % 12) + 12) % 12;
   const rows = tuning.strings.map((_, index) => tuning.strings.length - 1 - index);
 
   const pluck = (stringIndex: number, fret: number) => {
     setFrets((previous) => previous.map((value, index) => (index === stringIndex ? fret : value)));
     setLastCell(`${stringIndex}-${fret}`);
-    onStrum([{ midi: tuning.strings[stringIndex] + fret, cents: bend }], 'down');
+    onStrum([{ midi: tuning.strings[stringIndex] + fret, cents: bend }], 'down', velocity);
   };
 
   const strum = (direction: 'down' | 'up') => {
@@ -39,21 +51,23 @@ export function GuitarPanel({
         fret >= 0 ? { midi: tuning.strings[index] + fret, cents: bend } : null,
       )
       .filter((note): note is { midi: number; cents: number } => note !== null);
-    if (notes.length > 0) onStrum(notes, direction);
+    if (notes.length > 0) onStrum(notes, direction, velocity);
   };
 
   const findVoicing = () => {
     if (!chord) return;
-    const voicing = findChordVoicing(
-      chordPcs,
-      ((chord.rootMidi % 12) + 12) % 12,
-      tuning,
-    );
+    const voicing = findChordVoicing(chordPcs, ((chord.rootMidi % 12) + 12) % 12, tuning);
     if (voicing) setFrets(voicing.frets);
   };
 
+  const lastString = lastCell ? Number(lastCell.split('-')[0]) : null;
+  const lastFret = lastCell ? Number(lastCell.split('-')[1]) : null;
+  const lastMidi =
+    lastString !== null && lastFret !== null ? tuning.strings[lastString] + lastFret : null;
+  const lastCents = lastMidi !== null ? centsDeviation(lastMidi, tuningConfig) : 0;
+
   return (
-    <section className={`card ${className ?? ''}`} aria-labelledby="guitar-title">
+    <section className={`card instrument-card ${className ?? ''}`} aria-labelledby="guitar-title">
       <div className="card-head">
         <div>
           <span className="eyebrow">Physical modelling</span>
@@ -64,13 +78,20 @@ export function GuitarPanel({
             Karplus-Strong waveguide strings with pick-position comb filtering and 24 frets.
           </p>
         </div>
-        <span className="tag tag--accent">{chord?.name ?? 'Free play'}</span>
+        <div className="head-actions">
+          <Badge variant="accent">{chord?.name ?? 'Free play'}</Badge>
+          <Badge variant="outline">{tuning.name}</Badge>
+        </div>
       </div>
 
-      <div className="inline-fields">
-        <label className="field" style={{ flex: 2 }}>
+      <div className="instrument-toolbar">
+        <label className="field instrument-tune">
           <span className="field-label">Tuning</span>
-          <select value={tuningId} onChange={(event) => setTuningId(event.target.value)} aria-label="Guitar tuning">
+          <select
+            value={tuningId}
+            onChange={(event) => setTuningId(event.target.value)}
+            aria-label="Guitar tuning"
+          >
             {GUITAR_TUNINGS.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -78,41 +99,86 @@ export function GuitarPanel({
             ))}
           </select>
         </label>
-        <div className="field" style={{ flex: 2 }}>
-          <Slider
-            label="Fret bend"
-            value={bend}
-            min={-50}
-            max={50}
-            step={1}
-            onChange={setBend}
-            format={(value) => `${value > 0 ? '+' : ''}${value}¢`}
-          />
-        </div>
+        <Slider
+          label="Fret bend"
+          valueLabel={`${bend > 0 ? '+' : ''}${bend}¢`}
+          value={[bend]}
+          min={-50}
+          max={50}
+          step={1}
+          onValueChange={([value]) => setBend(value)}
+          aria-label="Fret bend in cents"
+        />
+        <Slider
+          label="Velocity"
+          valueLabel={String(Math.round(velocity * 127))}
+          value={[Math.round(velocity * 127)]}
+          min={20}
+          max={127}
+          step={1}
+          onValueChange={([value]) => setVelocity(value / 127)}
+          aria-label="Strum velocity"
+        />
       </div>
 
-      <div className="btn-row" style={{ marginTop: 10 }}>
+      <div className="strum-row">
         <button type="button" className="btn btn-soft btn-sm" onClick={() => strum('down')}>
-          <Icon name="chevronDown" size={12} /> Strum down
+          <ArrowDown size={12} /> Strum
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => strum('up')}>
-          <Icon name="chevronDown" size={12} className="flip-vertical" /> Strum up
+          <ArrowUp size={12} /> Up-pick
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={findVoicing} disabled={!chord}>
-          <Icon name="sparkles" size={12} /> Find voicing
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={findVoicing}
+          disabled={!chord}
+        >
+          <Sparkles size={12} /> Find voicing
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFrets([0, 0, 0, 0, 0, 0])}>
-          <Icon name="refresh" size={12} /> Open strings
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => setFrets([0, 0, 0, 0, 0, 0])}
+        >
+          <RotateCcw size={12} /> Open
         </button>
+        <span className="strum-readout mono">
+          {lastMidi !== null ? (
+            <>
+              {NOTE_NAMES[((lastMidi % 12) + 12) % 12]}
+              {Math.floor(lastMidi / 12) - 1} · {swaraForPc(lastMidi - rootMidi)}
+              <em>
+                {lastCents > 0 ? '+' : ''}
+                {lastCents.toFixed(0)}¢
+              </em>
+            </>
+          ) : (
+            'pluck a fret to begin'
+          )}
+        </span>
       </div>
 
-      <div className="tag-row" style={{ marginTop: 10 }} aria-label="Current fret positions">
-        {frets.map((fret, index) => (
-          <span className="tag" key={index}>
-            {tuning.labels[index]} {fret < 0 ? '×' : fret}
-          </span>
-        ))}
-        {lastCell ? <span className="tag tag--accent">last · {lastCell}</span> : null}
+      <div className="string-status" aria-label="Per-string swara and cent deviation">
+        {tuning.strings.map((openMidi, index) => {
+          const fret = frets[index];
+          const midi = openMidi + Math.max(0, fret);
+          const cents = centsDeviation(midi, tuningConfig);
+          return (
+            <div className={`string-status-item${fret >= 0 ? '' : ' is-muted'}`} key={index}>
+              <span className="string-status-name">{tuning.labels[index]}</span>
+              <span className="string-status-fret mono">{fret < 0 ? '×' : fret}</span>
+              <Badge variant="warm">{swaraForPc(midi - rootMidi)}</Badge>
+              <Badge
+                variant={Math.abs(cents) >= 20 ? 'danger' : Math.abs(cents) >= 0.5 ? 'accent' : 'outline'}
+                className="mono"
+              >
+                {cents > 0 ? '+' : ''}
+                {cents.toFixed(0)}¢
+              </Badge>
+            </div>
+          );
+        })}
       </div>
 
       <div className="fretboard-scroll">
@@ -125,25 +191,45 @@ export function GuitarPanel({
               </span>
             ))}
           </div>
-          {rows.map((stringIndex) => (
-            <div className="guitar-string" key={stringIndex}>
+          {rows.map((stringIndex, rowIndex) => (
+            <div
+              className="guitar-string"
+              key={stringIndex}
+              style={{ '--string-thickness': `${0.7 + (6 - rowIndex) * 0.22}px` } as CSSProperties}
+            >
               <span className="string-name">{tuning.labels[stringIndex]}</span>
-              <div className="fret-cells" role="group" aria-label={`String ${tuning.labels[stringIndex]}`}>
+              <div
+                className="fret-cells"
+                role="group"
+                aria-label={`String ${tuning.labels[stringIndex]}`}
+              >
                 {Array.from({ length: FRETS + 1 }, (_, fret) => {
                   const midi = tuning.strings[stringIndex] + fret;
                   const pc = ((midi % 12) + 12) % 12;
                   const inChord = chordPcs.includes(pc);
                   const active = frets[stringIndex] === fret;
+                  const isRoot = inChord && pc === rootPc;
                   return (
                     <button
                       key={fret}
                       type="button"
-                      className={`fret-cell${active ? ' is-active' : ''}${inChord ? ' is-chord-tone' : ''}${fret === 0 ? ' is-open' : ''}${MARKERS.has(fret) ? ' is-marker' : ''}`}
+                      className={[
+                        'fret-cell',
+                        active ? 'is-active' : '',
+                        inChord ? 'is-chord-tone' : '',
+                        isRoot ? 'is-root' : '',
+                        fret === 0 ? 'is-open' : '',
+                        MARKERS.has(fret) ? 'is-marker' : '',
+                        DOUBLE_MARKERS.has(fret) ? 'is-double-marker' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                       onClick={() => pluck(stringIndex, fret)}
                       aria-label={`Play ${noteAtFret(tuning, stringIndex, fret)} on ${tuning.labels[stringIndex]} fret ${fret}`}
-                      title={`${noteAtFret(tuning, stringIndex, fret)} · fret ${fret}`}
+                      title={`${noteAtFret(tuning, stringIndex, fret)} · fret ${fret} · ${swaraForPc(midi - rootMidi)}`}
                     >
-                      {NOTE_NAMES[pc]}
+                      <span className="fret-note">{NOTE_NAMES[pc]}</span>
+                      {inChord ? <span className="fret-dot" aria-hidden="true" /> : null}
                     </button>
                   );
                 })}
@@ -153,7 +239,8 @@ export function GuitarPanel({
         </div>
       </div>
       <p className="hint" style={{ marginTop: 8 }}>
-        Fret bend applies to every pluck. Strumming schedules an 18 ms inter-string rake.
+        Fret bend applies to every pluck · strumming schedules an 18 ms inter-string rake ·
+        chord tones light up on the neck.
       </p>
     </section>
   );

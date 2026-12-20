@@ -28,17 +28,17 @@ describe('adaptive studio UI', () => {
 
   it('morphs the workspace between sketch, producer and mastering modes', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Producer' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Arrangement' }));
     expect(screen.getByRole('heading', { name: /Multi-Track Sequencer/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Mic Tuner/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Math Music Maker/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Arrangement Timeline/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mastering' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Music Check' }));
     expect(screen.getByRole('heading', { name: /Mastering Rack/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Multi-Track Sequencer/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sketch' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Sequencer' }));
     expect(screen.queryByRole('heading', { name: /Mastering Rack/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Multi-Track Sequencer/i })).not.toBeInTheDocument();
   });
@@ -59,7 +59,7 @@ describe('adaptive studio UI', () => {
 
   it('lets producers edit note steps in the sequencer', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Producer' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Arrangement' }));
     const step = screen.getByRole('button', { name: 'Toggle Bass step 5' });
     const before = step.getAttribute('aria-pressed');
     fireEvent.click(step);
@@ -75,7 +75,7 @@ describe('adaptive studio UI', () => {
 
   it('opens the instruments workspace with guitar, percussion and discovery', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Instruments' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Instruments' }));
     expect(screen.getByRole('heading', { name: /Guitar & Fretboard/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Drum & Tala Pads/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Music Library & Hardware/i })).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe('adaptive studio UI', () => {
   it('runs a command from the palette', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    fireEvent.click(screen.getByRole('option', { name: /Mastering mode/i }));
+    fireEvent.click(screen.getByRole('option', { name: /Music Check mode/i }));
     expect(screen.getByRole('heading', { name: /Mastering Rack/i })).toBeInTheDocument();
   });
 });

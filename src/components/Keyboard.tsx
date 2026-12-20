@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 
 const KEY_MAP: Record<string, number> = {
   z: 60,
@@ -57,11 +63,20 @@ export function Keyboard({
   swaraLabels?: Map<number, string>;
   centsDeviations?: Map<number, number>;
   showSwara?: boolean;
-  onNoteOn: (midi: number) => void;
+  onNoteOn: (midi: number, velocity?: number) => void;
   onNoteOff: (midi: number) => void;
   enabled?: boolean;
 }) {
   const heldRef = useRef(new Map<string, number>());
+  const [lastVelocity, setLastVelocity] = useState(101);
+
+  const strike = (midi: number, event: ReactPointerEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.65;
+    const velocity = 0.4 + Math.min(1, Math.max(0, ratio)) * 0.6;
+    setLastVelocity(Math.round(velocity * 127));
+    onNoteOn(midi, velocity);
+  };
 
   useEffect(() => {
     if (!enabled) return;
@@ -135,7 +150,7 @@ export function Keyboard({
             title={noteLabel(midi)}
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture?.(event.pointerId);
-              onNoteOn(midi);
+              strike(midi, event);
             }}
             onPointerUp={() => onNoteOff(midi)}
             onPointerLeave={() => onNoteOff(midi)}
@@ -159,7 +174,7 @@ export function Keyboard({
             title={noteLabel(midi)}
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture?.(event.pointerId);
-              onNoteOn(midi);
+              strike(midi, event);
             }}
             onPointerUp={() => onNoteOff(midi)}
             onPointerLeave={() => onNoteOff(midi)}
@@ -175,8 +190,8 @@ export function Keyboard({
         ))}
       </div>
       <div className="keyboard-hint">
-        <span>C4 – B5 · polyphonic</span>
-        <span>Z–M &amp; Q–U rows play · chord tones glow amber</span>
+        <span>C4 – B5 · polyphonic · vel {lastVelocity}</span>
+        <span>Z–M &amp; Q–U rows play · strike lower for more velocity</span>
       </div>
     </div>
   );

@@ -32,7 +32,14 @@ import {
 import { encodeMidi } from './lib/midi';
 import { fetchHarmonyReadings } from './lib/harmonyApi';
 import { createMigratingStore, createSafeStore } from './lib/persistence';
-import { buildTuningConfig, centsDeviation, frequencyForMidi, swaraForPc } from './lib/tuning';
+import {
+  buildTuningConfig,
+  centsDeviation,
+  frequencyForMidi,
+  matchThaat,
+  pitchClassMask,
+  swaraForPc,
+} from './lib/tuning';
 import {
   CURATED_PALETTES,
   PALETTE_TOKEN_KEYS,
@@ -350,6 +357,11 @@ export default function App() {
 
   const tuningConfig = useMemo(() => buildTuningConfig(rootMidi, tuning), [rootMidi, tuning]);
 
+  const thaatName = useMemo(
+    () => matchThaat(pitchClassMask(getScale(scaleId).intervals))[0]?.name ?? 'Unknown',
+    [scaleId],
+  );
+
   useEffect(() => {
     engine.setTuning(tuningConfig);
   }, [engine, tuningConfig]);
@@ -646,11 +658,11 @@ export default function App() {
   );
 
   const noteOn = useCallback(
-    (midi: number) => {
+    (midi: number, velocity = 0.8) => {
       pendingNotes.current.add(midi);
       void ensureAudio().then((ok) => {
         if (!ok || !pendingNotes.current.has(midi)) return;
-        engine.noteOn(midi, 0.8, 'synth');
+        engine.noteOn(midi, velocity, 'synth');
         setHeldNotes((previous) => new Set(previous).add(midi));
         recordNote(midi);
       });
@@ -802,12 +814,16 @@ export default function App() {
   );
 
   const strumGuitar = useCallback(
-    async (notes: Array<{ midi: number; cents: number }>, direction: 'down' | 'up') => {
+    async (
+      notes: Array<{ midi: number; cents: number }>,
+      direction: 'down' | 'up',
+      velocity = 0.72,
+    ) => {
       if (!(await ensureAudio())) return;
       const start = engine.currentTime() + 0.05;
       const ordered = direction === 'down' ? notes : [...notes].reverse();
       ordered.forEach((note, index) => {
-        engine.pluckString(note.midi, 0.72, start + index * 0.018, note.cents);
+        engine.pluckString(note.midi, velocity, start + index * 0.018, note.cents);
       });
       if (recording && ordered.length > 0) recordNote(ordered[0].midi);
     },
@@ -1052,10 +1068,10 @@ export default function App() {
       icon: theme === 'dark' ? 'sun' : 'moon',
       run: () => setTheme((value) => (value === 'dark' ? 'light' : 'dark')),
     },
-    { id: 'mode-sketch', label: 'Sketch mode', hint: 'Mode', icon: 'music', run: () => setMode('sketch') },
-    { id: 'mode-producer', label: 'Producer mode', hint: 'Mode', icon: 'layers', run: () => setMode('producer') },
+    { id: 'mode-sketch', label: 'Sequencer mode', hint: 'Mode', icon: 'music', run: () => setMode('sketch') },
+    { id: 'mode-producer', label: 'Arrangement mode', hint: 'Mode', icon: 'layers', run: () => setMode('producer') },
     { id: 'mode-instruments', label: 'Instruments mode', hint: 'Mode', icon: 'keyboard', run: () => setMode('instruments') },
-    { id: 'mode-mastering', label: 'Mastering mode', hint: 'Mode', icon: 'gauge', run: () => setMode('mastering') },
+    { id: 'mode-mastering', label: 'Music Check mode', hint: 'Mode', icon: 'gauge', run: () => setMode('mastering') },
     { id: 'palette-studio', label: 'Open Palette Studio', hint: 'Theme', icon: 'palette', run: () => setPaletteStudioOpen(true) },
     {
       id: 'ambient',
@@ -1095,6 +1111,12 @@ export default function App() {
         onModeChange={setMode}
         playing={playing}
         onToggleTransport={() => void toggleTransport()}
+        bpm={arrangement.bpm}
+        onBpmChange={(value) => setArrangement((previous) => ({ ...previous, bpm: value }))}
+        tonicHz={frequencyForMidi(rootMidi, tuningConfig)}
+        scaleName={getScale(scaleId).name}
+        thaatName={thaatName}
+        tuningLabel={tuning === 'just' ? '22-Shruti JI' : '12-TET'}
         onOpenPalette={() => setPaletteOpen(true)}
         onExportWav={() => void handleExport('master')}
         onExportMp3={() => void handleExport('mp3')}
@@ -1129,7 +1151,9 @@ export default function App() {
           ) : null}
 
           <HarmonyPanel
-            className={mode === 'sketch' ? 'span-7' : 'span-5'}
+            className={
+              mode === 'sketch' ? 'span-7' : mode === 'instruments' ? 'span-5 order-late' : 'span-5'
+            }
             rootMidi={rootMidi}
             onRootChange={(midi) => {
               setRootMidi(midi);
@@ -1159,7 +1183,7 @@ export default function App() {
 
           {mode === 'instruments' ? (
             <DiscoveryPanel
-              className="span-7"
+              className="span-7 order-late"
               chord={selectedChord}
               scaleId={scaleId}
               onMidiNoteOn={noteOn}
@@ -1201,7 +1225,13 @@ export default function App() {
           ) : null}
 
           {mode === 'instruments' ? (
-            <GuitarPanel className="span-7" chord={selectedChord} onStrum={(notes, direction) => void strumGuitar(notes, direction)} />
+            <GuitarPanel
+              className="span-7"
+              chord={selectedChord}
+              rootMidi={rootMidi}
+              tuningConfig={tuningConfig}
+              onStrum={(notes, direction, velocity) => void strumGuitar(notes, direction, velocity)}
+            />
           ) : null}
 
           {mode === 'instruments' ? (
@@ -1217,6 +1247,25 @@ export default function App() {
               onToggle={() => void toggleArp()}
               currentStep={currentArpStep}
               onLoadPakad={loadPakad}
+            />
+          ) : null}
+
+          {mode === 'mastering' ? (
+            <MusicCheckPanel
+              className="span-12 order-first"
+              arrangement={arrangement}
+              scaleId={scaleId}
+              rootMidi={rootMidi}
+              analyser={analyser}
+              left={leftAnalyser}
+              right={rightAnalyser}
+              sampleRate={sampleRate}
+              audioState={audioReady ? engine.getState() : 'idle'}
+              baseLatency={engine.getBaseLatency()}
+              playing={playing}
+              paletteCount={CURATED_PALETTES.length}
+              onRepair={() => void repairStudio()}
+              onChecked={() => chime()}
             />
           ) : null}
 
@@ -1287,25 +1336,6 @@ export default function App() {
               onRestoreSession={(restored) =>
                 restoreSharedSession(restored, 'Session restored from vault')
               }
-            />
-          ) : null}
-
-          {mode === 'mastering' ? (
-            <MusicCheckPanel
-              className="span-12"
-              arrangement={arrangement}
-              scaleId={scaleId}
-              rootMidi={rootMidi}
-              analyser={analyser}
-              left={leftAnalyser}
-              right={rightAnalyser}
-              sampleRate={sampleRate}
-              audioState={audioReady ? engine.getState() : 'idle'}
-              baseLatency={engine.getBaseLatency()}
-              playing={playing}
-              paletteCount={CURATED_PALETTES.length}
-              onRepair={() => void repairStudio()}
-              onChecked={() => chime()}
             />
           ) : null}
 

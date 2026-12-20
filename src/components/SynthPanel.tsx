@@ -52,7 +52,7 @@ export function SynthPanel({
   showSwara?: boolean;
   idleRatio?: number;
   tempo?: number;
-  onNoteOn: (midi: number) => void;
+  onNoteOn: (midi: number, velocity?: number) => void;
   onNoteOff: (midi: number) => void;
   onPanic: () => void;
   compact?: boolean;

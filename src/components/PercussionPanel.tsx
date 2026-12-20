@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Circle, Disc, Drum, Play, Square, Triangle } from 'lucide-react';
 import { DrumKind } from '../lib/audio/engine';
-import { Icon } from './Icon';
-import { Slider } from './ui';
+import { Slider, ToggleGroup, ToggleGroupItem } from './kit';
 
 const PADS: Array<{ label: string; kind: DrumKind; velocity: number; hint: string }> = [
   { label: 'Kick', kind: 'kick', velocity: 0.95, hint: 'low sine thump' },
@@ -17,6 +17,13 @@ const PADS: Array<{ label: string; kind: DrumKind; velocity: number; hint: strin
   { label: 'Hat air', kind: 'hat', velocity: 0.35, hint: 'shaker' },
   { label: 'Tabla dhin', kind: 'tabla', velocity: 1, hint: 'resonant' },
 ];
+
+const PAD_SHAPE: Record<DrumKind, typeof Circle> = {
+  kick: Circle,
+  snare: Triangle,
+  hat: Disc,
+  tabla: Drum,
+};
 
 const TALAS = [
   {
@@ -44,8 +51,18 @@ export function PercussionPanel({
   const [playing, setPlaying] = useState(false);
   const [beat, setBeat] = useState(-1);
   const [bpm, setBpm] = useState(90);
+  const [padVelocity, setPadVelocity] = useState(0.85);
+  const [hit, setHit] = useState<number | null>(null);
+  const hitTimer = useRef<number | undefined>(undefined);
 
   const tala = TALAS.find((item) => item.id === talaId) ?? TALAS[0];
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(hitTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!playing) return;
@@ -72,8 +89,15 @@ export function PercussionPanel({
     };
   }, [playing, talaId, bpm, onTrigger, tala]);
 
+  const strikePad = (index: number, kind: DrumKind, velocity: number) => {
+    onTrigger(kind, Math.max(0.05, Math.min(1, velocity * padVelocity)));
+    setHit(index);
+    window.clearTimeout(hitTimer.current);
+    hitTimer.current = window.setTimeout(() => setHit(null), 160);
+  };
+
   return (
-    <section className={`card ${className ?? ''}`} aria-labelledby="percussion-title">
+    <section className={`card instrument-card ${className ?? ''}`} aria-labelledby="percussion-title">
       <div className="card-head">
         <div>
           <span className="eyebrow">Membranes · tala</span>
@@ -82,36 +106,61 @@ export function PercussionPanel({
           </h2>
           <p className="card-sub">808 / 909-inspired hits plus tabla cycles.</p>
         </div>
+        <span className="tag tag--accent">{tala.name.split(' · ')[0]}</span>
       </div>
 
       <div className="pad-grid">
-        {PADS.map((pad, index) => (
-          <button
-            key={index}
-            type="button"
-            className="pad"
-            onClick={() => onTrigger(pad.kind, pad.velocity)}
-            aria-label={`Play ${pad.label}`}
-          >
-            <strong>{pad.label}</strong>
-            <span>{pad.hint}</span>
-          </button>
-        ))}
+        {PADS.map((pad, index) => {
+          const Shape = PAD_SHAPE[pad.kind];
+          return (
+            <button
+              key={index}
+              type="button"
+              className={`pad pad--${pad.kind}${hit === index ? ' is-hit' : ''}`}
+              onClick={() => strikePad(index, pad.kind, pad.velocity)}
+              aria-label={`Play ${pad.label}`}
+            >
+              <span className="pad-led" aria-hidden="true" />
+              <Shape size={11} className="pad-glyph" aria-hidden="true" />
+              <strong>{pad.label}</strong>
+              <span>{pad.hint}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="pad-footer">
+        <Slider
+          label="Pad velocity"
+          valueLabel={String(Math.round(padVelocity * 127))}
+          value={[Math.round(padVelocity * 127)]}
+          min={20}
+          max={127}
+          step={1}
+          onValueChange={([value]) => setPadVelocity(value / 127)}
+          aria-label="Pad velocity"
+        />
       </div>
 
       <hr className="divider" />
 
-      <div className="inline-fields">
-        <label className="field" style={{ flex: 2 }}>
-          <span className="field-label">Tala cycle</span>
-          <select value={talaId} onChange={(event) => setTalaId(event.target.value)} aria-label="Tala cycle">
-            {TALAS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="tala-head">
+        <ToggleGroup
+          type="single"
+          value={talaId}
+          onValueChange={(value) => {
+            if (value) setTalaId(value);
+          }}
+          aria-label="Tala cycle"
+          className="tala-switch"
+        >
+          {TALAS.map((item) => (
+            <ToggleGroupItem key={item.id} value={item.id} className="tala-chip">
+              {item.name.split(' · ')[0]}
+              <small>{item.bols.length}</small>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
         <button
           type="button"
           className={`btn btn-sm ${playing ? 'btn-soft' : 'btn-primary'}`}
@@ -123,8 +172,8 @@ export function PercussionPanel({
           }}
           aria-pressed={playing}
         >
-          <Icon name={playing ? 'stop' : 'play'} size={12} />
-          {playing ? 'Stop tala' : 'Play tala'}
+          {playing ? <Square size={11} fill="currentColor" /> : <Play size={11} fill="currentColor" />}
+          {playing ? 'Stop' : 'Play'}
         </button>
       </div>
 
@@ -142,12 +191,13 @@ export function PercussionPanel({
       <div style={{ marginTop: 10 }}>
         <Slider
           label="Tala tempo"
-          value={bpm}
+          valueLabel={`${bpm} BPM`}
+          value={[bpm]}
           min={50}
           max={160}
           step={1}
-          onChange={setBpm}
-          format={(value) => `${value} BPM`}
+          onValueChange={([value]) => setBpm(value)}
+          aria-label="Tala tempo"
         />
       </div>
     </section>

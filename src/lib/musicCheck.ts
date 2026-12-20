@@ -129,6 +129,7 @@ export function checkMelody(melody: TrackNote[]): CheckIssue[] {
         severity: 'info',
         title: 'Play or generate a few melody notes',
         detail: 'Singability needs at least two notes to measure range and motion.',
+        how: 'Range and contour are computed from the MIDI pitches of the melody lane; at least two notes are needed.',
       },
     ];
   }
@@ -232,6 +233,7 @@ export function checkMix(stats: MixStats): CheckIssue[] {
       severity: 'info',
       title: 'Start audio to meter the mix',
       detail: 'Press play or a piano key - loudness, phase and spectral checks need a live signal.',
+      how: 'Loudness follows ITU-R BS.1770 K-weighting over overlapping blocks; phase is the L/R correlation; bands come from a 48-bin FFT averaged over the analyser window.',
     });
     return issues;
   }

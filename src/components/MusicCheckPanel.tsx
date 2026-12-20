@@ -1,4 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Triangle,
+  Calculator,
+  CircleCheck,
+  Info,
+  MonitorCog,
+  AudioLines,
+  RefreshCw,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 import { averageSpectrum } from '../lib/analysis';
 import { Arrangement } from '../lib/producer';
 import { getScale } from '../lib/harmony';
@@ -12,16 +24,26 @@ import {
   spectralBands,
 } from '../lib/musicCheck';
 import { StudioCheck, runStudioChecks } from '../lib/itCheck';
-import { Icon } from './Icon';
+import { Badge, Popover, PopoverContent, PopoverTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from './kit';
 import { Readout } from './ui';
 
 type Tab = 'music' | 'studio';
 
-const SEVERITY_LABEL: Record<string, string> = {
-  ok: 'Pass',
-  info: 'Note',
-  warn: 'Watch',
-  fix: 'Fix',
+const SEVERITY_META: Record<
+  string,
+  { label: string; variant: 'ok' | 'warn' | 'danger' | 'cool'; icon: typeof CircleCheck }
+> = {
+  ok: { label: 'Pass', variant: 'ok', icon: CircleCheck },
+  info: { label: 'Note', variant: 'cool', icon: Info },
+  warn: { label: 'Watch', variant: 'warn', icon: Triangle },
+  fix: { label: 'Fix', variant: 'danger', icon: Wrench },
+};
+
+const STATUS_META: Record<string, { label: string; variant: 'ok' | 'warn' | 'danger' | 'cool' }> = {
+  ok: { label: 'Pass', variant: 'ok' },
+  info: { label: 'Note', variant: 'cool' },
+  warn: { label: 'Watch', variant: 'warn' },
+  fail: { label: 'Fix', variant: 'danger' },
 };
 
 export function MusicCheckPanel({
@@ -128,6 +150,17 @@ export function MusicCheckPanel({
     [arrangement, scaleId, rootMidi, mix],
   );
 
+  const issueSummary = useMemo(() => {
+    const counts = { pass: 0, note: 0, watch: 0, fix: 0 };
+    for (const issue of issues) {
+      if (issue.severity === 'ok') counts.pass += 1;
+      else if (issue.severity === 'info') counts.note += 1;
+      else if (issue.severity === 'warn') counts.watch += 1;
+      else counts.fix += 1;
+    }
+    return counts;
+  }, [issues]);
+
   const runChecks = useCallback(() => {
     const midiSupported =
       typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator;
@@ -169,29 +202,49 @@ export function MusicCheckPanel({
   };
 
   return (
-    <section className={`card ${className ?? ''}`} aria-labelledby="check-title">
-      <div className="card-head">
-        <div>
-          <span className="eyebrow">Audit · diagnostics</span>
-          <h2 className="card-title" id="check-title">
-            Music Check &amp; Studio IT
-          </h2>
-          <p className="card-sub">Plain-language advice with the math tucked behind a disclosure.</p>
-        </div>
-        <div className="head-actions">
-          <div className="segmented" role="group" aria-label="Check mode">
-            <button type="button" aria-pressed={tab === 'music'} onClick={() => setTab('music')}>
-              Music
-            </button>
-            <button type="button" aria-pressed={tab === 'studio'} onClick={() => setTab('studio')}>
-              Studio IT
-            </button>
+    <section className={`card check-card ${className ?? ''}`} aria-labelledby="check-title">
+      <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="sw-tabs">
+        <div className="card-head">
+          <div>
+            <span className="eyebrow">Audit · diagnostics</span>
+            <h2 className="card-title" id="check-title">
+              Music Check &amp; Studio IT
+            </h2>
+            <p className="card-sub">
+              Plain-language advice with the math tucked behind a popover.
+            </p>
+          </div>
+          <div className="head-actions">
+            <TabsList aria-label="Check mode">
+              <TabsTrigger value="music">
+                <AudioLines /> Music
+              </TabsTrigger>
+              <TabsTrigger value="studio">
+                <MonitorCog /> Studio IT
+              </TabsTrigger>
+            </TabsList>
           </div>
         </div>
-      </div>
 
-      {tab === 'music' ? (
-        <>
+        <TabsContent value="music">
+          <div className="diag-summary" aria-label="Diagnostic summary">
+            <Badge variant="ok">
+              <CircleCheck /> {issueSummary.pass} pass
+            </Badge>
+            <Badge variant="cool">
+              <Info /> {issueSummary.note} note
+            </Badge>
+            <Badge variant="warn">
+              <Triangle /> {issueSummary.watch} watch
+            </Badge>
+            <Badge variant="danger">
+              <Wrench /> {issueSummary.fix} fix
+            </Badge>
+            <span className="diag-summary-note mono">
+              {getScale(scaleId).name} · Sa {rootMidi}
+            </span>
+          </div>
+
           <div className="readout-grid">
             <Readout label="Integrated" value={formatLufs(mix.integratedLufs)} unit="LUFS" />
             <Readout label="Short term" value={formatLufs(mix.shortTermLufs)} unit="LUFS" />
@@ -205,29 +258,46 @@ export function MusicCheckPanel({
             <Readout label="Low bands" value={Math.round((mix.bands.sub + mix.bands.low) * 100)} unit="%" />
           </div>
 
-          <div className="check-list" style={{ marginTop: 12 }}>
-            {issues.map((issue, index) => (
-              <div className={`check-item check-item--${issue.severity}`} key={`${issue.id}-${index}`}>
-                <span className="check-dot" aria-hidden="true" />
-                <div>
-                  <div className="check-head">
-                    <strong>{issue.title}</strong>
-                    <span>{SEVERITY_LABEL[issue.severity]}</span>
+          <div className="diag-list">
+            {issues.map((issue, index) => {
+              const meta = SEVERITY_META[issue.severity] ?? SEVERITY_META.info;
+              const SeverityIcon = meta.icon;
+              return (
+                <article
+                  className={`diag-card diag-card--${issue.severity}`}
+                  key={`${issue.id}-${index}`}
+                >
+                  <span className="diag-icon" aria-hidden="true">
+                    <SeverityIcon size={13} />
+                  </span>
+                  <div className="diag-main">
+                    <div className="diag-head">
+                      <strong>{issue.title}</strong>
+                      <Badge variant={meta.variant}>{meta.label}</Badge>
+                    </div>
+                    <p>{issue.detail}</p>
+                    {issue.how ? (
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button type="button" className="diag-how">
+                            <Calculator size={11} />
+                            How this is calculated
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start">
+                          <p className="sw-popover-title">How this is calculated</p>
+                          <p>{issue.how}</p>
+                        </PopoverContent>
+                      </Popover>
+                    ) : null}
                   </div>
-                  <p>{issue.detail}</p>
-                  {issue.how ? (
-                    <details className="math-details">
-                      <summary>How this is calculated</summary>
-                      <p className="hint">{issue.how}</p>
-                    </details>
-                  ) : null}
-                </div>
-              </div>
-            ))}
+                </article>
+              );
+            })}
           </div>
-        </>
-      ) : (
-        <>
+        </TabsContent>
+
+        <TabsContent value="studio">
           <div className="btn-row" style={{ marginBottom: 10 }}>
             <button
               type="button"
@@ -237,7 +307,7 @@ export function MusicCheckPanel({
                 onChecked?.();
               }}
             >
-              <Icon name="refresh" size={12} /> Run check
+              <RefreshCw size={12} /> Run check
             </button>
             <button
               type="button"
@@ -245,33 +315,46 @@ export function MusicCheckPanel({
               onClick={() => void checkApis()}
               disabled={apiChecking}
             >
-              <Icon name="activity" size={12} /> {apiChecking ? 'Checking…' : 'Check APIs'}
+              <Activity size={12} /> {apiChecking ? 'Checking…' : 'Check APIs'}
             </button>
             <button type="button" className="btn btn-soft btn-sm" onClick={onRepair}>
-              <Icon name="zap" size={12} /> Repair studio
+              <Zap size={12} /> Repair studio
             </button>
           </div>
 
-          <div className="check-list">
-            {checks.map((check) => (
-              <div className={`check-item check-item--${check.status}`} key={check.id}>
-                <span className="check-dot" aria-hidden="true" />
-                <div>
-                  <div className="check-head">
-                    <strong>{check.label}</strong>
-                    <span>{check.status}</span>
+          <div className="diag-list">
+            {checks.map((check) => {
+              const meta = STATUS_META[check.status] ?? STATUS_META.info;
+              return (
+                <article className={`diag-card diag-card--${check.status}`} key={check.id}>
+                  <span className="diag-icon" aria-hidden="true">
+                    {check.status === 'ok' ? (
+                      <CircleCheck size={13} />
+                    ) : check.status === 'fail' ? (
+                      <Wrench size={13} />
+                    ) : check.status === 'warn' ? (
+                      <Triangle size={13} />
+                    ) : (
+                      <Info size={13} />
+                    )}
+                  </span>
+                  <div className="diag-main">
+                    <div className="diag-head">
+                      <strong>{check.label}</strong>
+                      <Badge variant={meta.variant}>{meta.label}</Badge>
+                    </div>
+                    <p>{check.detail}</p>
+                    {check.fix ? <p className="check-fix">{check.fix}</p> : null}
                   </div>
-                  <p>{check.detail}</p>
-                  {check.fix ? <p className="check-fix">{check.fix}</p> : null}
-                </div>
-              </div>
-            ))}
+                </article>
+              );
+            })}
           </div>
           <p className="hint" style={{ marginTop: 8 }}>
             Checks cover the Web Audio clock, MIDI, network, storage and the lookahead transport.
           </p>
-        </>
-      )}
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }
