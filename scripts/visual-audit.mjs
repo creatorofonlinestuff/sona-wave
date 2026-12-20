@@ -39,9 +39,17 @@ for (const { width, height, suffix } of viewports) {
   await capture(viewport, `palette-${suffix}`, (page) =>
     page.getByRole('button', { name: 'Open palette studio' }).click(),
   );
+  await capture(viewport, `sketch-dark-${suffix}`, (page) =>
+    page.getByRole('button', { name: 'Switch to velvet midnight theme' }).click(),
+  );
+  await capture(viewport, `instruments-dark-${suffix}`, async (page) => {
+    await page.getByRole('button', { name: 'Switch to velvet midnight theme' }).click();
+    await page.getByRole('radio', { name: 'Instruments' }).click();
+  });
 }
 
 const desktop = { width: 1440, height: 900 };
+
 await capture(
   desktop,
   'instruments-desktop-full',
