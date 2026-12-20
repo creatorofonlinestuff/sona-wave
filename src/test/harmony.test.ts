@@ -4,11 +4,15 @@ import {
   SCALES,
   WESTERN_MODES,
   buildChord,
+  functionalRoman,
   generateProgression,
   getScale,
   midiToFreq,
+  minimalVoicing,
   movementCost,
+  neoRiemannian,
   plompLeveltDissonance,
+  upgradeChord,
   voiceLead,
 } from '../lib/harmony';
 
@@ -93,6 +97,61 @@ describe('roman numeral analysis', () => {
     expect(chord.swara).toBe('Sa');
     expect(chord.roman).toBe('I');
     expect(buildChord(getScale('bhairav'), 1, 62, 3).swara).toBe('re');
+  });
+});
+
+describe('Neo-Riemannian transformations and minimal voicing', () => {
+  const cMajor = buildChord(getScale('major'), 0, 60, 3);
+
+  it('maps C major through P, L and R', () => {
+    expect(neoRiemannian(cMajor, 'P')?.name).toBe('Cm');
+    expect(neoRiemannian(cMajor, 'L')?.name).toBe('Em');
+    expect(neoRiemannian(cMajor, 'R')?.name).toBe('Am');
+  });
+
+  it('keeps extension voicings close to the previous chord', () => {
+    const previous = [64, 67, 72];
+    const voiced = minimalVoicing(previous, [0, 4, 7, 11]);
+    expect(Math.max(...voiced) - Math.min(...voiced)).toBeLessThanOrEqual(14);
+    const upgraded = upgradeChord(cMajor, previous, '9th');
+    expect(upgraded.notes.length).toBeGreaterThanOrEqual(4);
+    const l1 = (a: number[], b: number[]) => {
+      const x = [...a].sort((m, n) => m - n);
+      const y = [...b].sort((m, n) => m - n);
+      let sum = 0;
+      for (let i = 0; i < Math.min(x.length, y.length); i++) sum += Math.abs(x[i] - y[i]);
+      return sum;
+    };
+    expect(l1(upgraded.notes, previous)).toBeLessThanOrEqual(l1([60, 64, 67, 70, 74], previous));
+  });
+});
+
+describe('functional Roman analysis', () => {
+  it('labels diatonic sevenths including Dorian IV7', () => {
+    const dorian = getScale('dorian');
+    const b7 = buildChord(dorian, 3, 66, 4);
+    expect(functionalRoman(b7, dorian, 66)).toBe('IV7');
+    expect(buildChord(getScale('major'), 4, 60, 4).roman).toBe('V7');
+  });
+
+  it('recognizes secondary dominants', () => {
+    const d7 = {
+      degree: 1,
+      name: 'D7',
+      roman: '',
+      swara: 'Re',
+      rootMidi: 62,
+      notes: [62, 66, 69, 72],
+      inversion: 0,
+      tension: 0,
+    };
+    expect(functionalRoman(d7, getScale('major'), 60)).toBe('V7/V');
+  });
+
+  it('adds slash bass notation for inversions', () => {
+    const cMajor = buildChord(getScale('major'), 0, 60, 3);
+    const firstInversion = { ...cMajor, notes: [64, 67, 72] };
+    expect(functionalRoman(firstInversion, getScale('major'), 60)).toBe('I/E');
   });
 });
 

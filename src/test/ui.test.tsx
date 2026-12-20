@@ -66,6 +66,13 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('button', { name: /Analyze microphone or audio file/i })).toBeInTheDocument();
   });
 
+  it('switches into 22-Shruti tuning mode', () => {
+    render(<App />);
+    const toggle = screen.getByRole('button', { name: '22-Shruti JI' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('opens and closes the command palette with the keyboard', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });

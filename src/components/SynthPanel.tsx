@@ -25,6 +25,11 @@ export function SynthPanel({
   theme,
   activeNotes,
   chordTones,
+  swaraLabels,
+  centsDeviations,
+  showSwara,
+  idleRatio,
+  tempo,
   onNoteOn,
   onNoteOff,
   onPanic,
@@ -38,6 +43,11 @@ export function SynthPanel({
   theme: Theme;
   activeNotes: Set<number>;
   chordTones?: Set<number>;
+  swaraLabels?: Map<number, string>;
+  centsDeviations?: Map<number, number>;
+  showSwara?: boolean;
+  idleRatio?: number;
+  tempo?: number;
   onNoteOn: (midi: number) => void;
   onNoteOff: (midi: number) => void;
   onPanic: () => void;
@@ -64,7 +74,14 @@ export function SynthPanel({
       </div>
 
       <div className="scope-pair">
-        <Scope analyser={analyser} theme={theme} kind="wave" label="Oscilloscope" />
+        <Scope
+          analyser={analyser}
+          theme={theme}
+          kind="wave"
+          label="Oscilloscope"
+          ratio={idleRatio}
+          tempo={tempo}
+        />
         <Scope analyser={analyser} theme={theme} kind="spectrum" label="FFT spectrum" />
       </div>
 
@@ -158,6 +175,9 @@ export function SynthPanel({
       <Keyboard
         activeNotes={activeNotes}
         chordTones={chordTones}
+        swaraLabels={swaraLabels}
+        centsDeviations={centsDeviations}
+        showSwara={showSwara}
         onNoteOn={onNoteOn}
         onNoteOff={onNoteOff}
         enabled={keyboardEnabled ?? true}

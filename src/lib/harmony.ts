@@ -92,6 +92,22 @@ export const WESTERN_MODES: ScaleDef[] = [
     degrees: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'],
   },
   {
+    id: 'minor',
+    name: 'Natural Minor (Aeolian)',
+    tradition: 'western',
+    mood: 'Melancholic, honest, grounded',
+    intervals: [0, 2, 3, 5, 7, 8, 10],
+    degrees: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'],
+  },
+  {
+    id: 'melodic-minor',
+    name: 'Melodic Minor',
+    tradition: 'western',
+    mood: 'Jazzy, ascending, bittersweet',
+    intervals: [0, 2, 3, 5, 7, 9, 11],
+    degrees: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'],
+  },
+  {
     id: 'lydian',
     name: 'Lydian',
     tradition: 'western',
@@ -335,10 +351,16 @@ export function mediumTensionLabel(value: number): string {
   return 'Aching';
 }
 
-export function tensionCurve(chords: Chord[], tuning: TuningSystem = '12-TET'): number[] {
+export function tensionCurve(
+  chords: Chord[],
+  tuning: TuningSystem = '12-TET',
+  frequency?: (midi: number) => number,
+): number[] {
   if (chords.length === 0) return [];
   const raw = chords.map((chord, i) => {
-    const freqs = chord.notes.map((note) => midiToFreq(note, tuning, chords[0].rootMidi));
+    const freqs = chord.notes.map((note) =>
+      frequency ? frequency(note) : midiToFreq(note, tuning, chords[0].rootMidi),
+    );
     const rough = chordRoughness(freqs);
     const motion = i === 0 ? 0 : movementCost(chords[i - 1].notes, chord.notes);
     const rootMotion = i === 0 ? 0 : Math.abs(chord.rootMidi - chords[i - 1].rootMidi) % 12;
@@ -400,7 +422,11 @@ export function shrutiTelemetry(scale: ScaleDef, tuning: TuningSystem): ShrutiRe
   });
 }
 
-export function suggestHarmonicUpgrades(chords: Chord[]): { title: string; detail: string; chord: Chord | null }[] {
+export function suggestHarmonicUpgrades(
+  chords: Chord[],
+  scale?: ScaleDef,
+  tonicMidi?: number,
+): { title: string; detail: string; chord: Chord | null }[] {
   if (chords.length < 2) return [];
   const suggestions: { title: string; detail: string; chord: Chord | null }[] = [];
   const last = chords[chords.length - 1];
@@ -437,5 +463,240 @@ export function suggestHarmonicUpgrades(chords: Chord[]): { title: string; detai
     chord: parallel,
   });
 
+  const neoLabels: Record<NeoRiemannianOp, [string, string]> = {
+    P: ['Parallel flip', 'same root, third bends a semitone'],
+    L: ['Leading-tone glide', 'two common tones, one voice moves'],
+    R: ['Relative shift', 'major and relative minor trade places'],
+  };
+  for (const op of ['P', 'L', 'R'] as const) {
+    const transformed = neoRiemannian(last, op, scale, tonicMidi);
+    if (!transformed) continue;
+    suggestions.push({
+      title: neoLabels[op][0],
+      detail: `${last.name} → ${transformed.name}: ${neoLabels[op][1]}.`,
+      chord: transformed,
+    });
+  }
+
+  const ninth = upgradeChord(last, cadence.notes, '9th', scale, tonicMidi);
+  suggestions.push({
+    title: 'Lush 9th voicing',
+    detail: `Extend ${last.name} to ${ninth.name} with the smallest possible voice movement.`,
+    chord: ninth,
+  });
+
   return suggestions;
+}
+
+export type NeoRiemannianOp = 'P' | 'L' | 'R';
+export type ChordExtension = '7th' | '9th' | 'sus' | 'altered';
+
+function pc12(value: number): number {
+  return ((Math.round(value) % 12) + 12) % 12;
+}
+
+export function chordPitchClasses(chord: Chord): number[] {
+  return [...new Set(chord.notes.map(pc12))].sort((a, b) => a - b);
+}
+
+export function nearestMidiForPc(pc: number, target: number): number {
+  const base = Math.round((target - pc) / 12) * 12 + pc;
+  return [base - 12, base, base + 12].reduce(
+    (best, value) => (Math.abs(value - target) < Math.abs(best - target) ? value : best),
+    base,
+  );
+}
+
+function triadRoot(pcs: number[]): number {
+  for (const pc of pcs) {
+    const hasThird = pcs.includes((pc + 3) % 12) || pcs.includes((pc + 4) % 12);
+    if (hasThird && pcs.includes((pc + 7) % 12)) return pc;
+  }
+  return pcs[0] ?? 0;
+}
+
+function qualitySuffix(rootPc: number, pcs: number[]): string {
+  const offsets = pcs.map((pc) => (pc - rootPc + 12) % 12);
+  const third = offsets.find((offset) => offset === 3 || offset === 4);
+  const hasFifth = offsets.includes(7);
+  const flatFifth = offsets.includes(6);
+  const sharpFifth = offsets.includes(8);
+  if (third === 3 && flatFifth) return 'dim';
+  if (third === 4 && sharpFifth) return 'aug';
+  if (third === 3) return 'm';
+  if (hasFifth) return '';
+  return '';
+}
+
+export function minimalVoicing(previous: number[], targetPcs: number[]): number[] {
+  const pcs = [...new Set(targetPcs.map(pc12))];
+  if (pcs.length === 0) return [...previous];
+  const reference = previous.length > 0 ? previous : [60];
+  const referenceSorted = [...reference].sort((a, b) => a - b);
+  const low = Math.min(...reference) - 12;
+  const high = Math.max(...reference) + 12;
+
+  const candidates = pcs.map((pc) => {
+    const values: number[] = [];
+    for (let midi = low; midi <= high; midi++) if (pc12(midi) === pc) values.push(midi);
+    return values;
+  });
+
+  const score = (notes: number[]): number => {
+    const sorted = [...notes].sort((a, b) => a - b);
+    let l1 = 0;
+    let l2 = 0;
+    for (const note of sorted) {
+      let nearest = referenceSorted[0];
+      for (const anchor of referenceSorted) {
+        if (Math.abs(note - anchor) < Math.abs(note - nearest)) nearest = anchor;
+      }
+      const delta = note - nearest;
+      l1 += Math.abs(delta);
+      l2 += delta * delta;
+    }
+    const center = sorted.reduce((sum, note) => sum + note, 0) / sorted.length;
+    const referenceCenter =
+      referenceSorted.reduce((sum, note) => sum + note, 0) / referenceSorted.length;
+    return l1 + 0.15 * Math.sqrt(l2) + 0.1 * Math.abs(center - referenceCenter);
+  };
+
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestNotes: number[] = [];
+  const walk = (index: number, current: number[]) => {
+    if (index === candidates.length) {
+      const value = score(current);
+      if (value < bestScore) {
+        bestScore = value;
+        bestNotes = [...current];
+      }
+      return;
+    }
+    for (const candidate of candidates[index]) walk(index + 1, [...current, candidate]);
+  };
+  walk(0, []);
+  return bestNotes.sort((a, b) => a - b);
+}
+
+function chordFromVoicing(
+  template: Chord,
+  rootPc: number,
+  notes: number[],
+  scale?: ScaleDef,
+  tonicMidi?: number,
+): Chord {
+  const pcs = [...new Set(notes.map(pc12))];
+  const next: Chord = {
+    ...template,
+    name: `${NOTE_NAMES[rootPc]}${qualitySuffix(rootPc, pcs)}${pcs.length >= 4 ? '7' : ''}`,
+    rootMidi: nearestMidiForPc(rootPc, template.rootMidi),
+    notes,
+    inversion: 0,
+  };
+  if (scale && tonicMidi !== undefined) next.roman = functionalRoman(next, scale, tonicMidi);
+  return next;
+}
+
+export function neoRiemannian(
+  chord: Chord,
+  op: NeoRiemannianOp,
+  scale?: ScaleDef,
+  tonicMidi?: number,
+): Chord | null {
+  const rootPc = pc12(chord.rootMidi);
+  const pcs = chordPitchClasses(chord);
+  const offsets = pcs.map((pc) => (pc - rootPc + 12) % 12);
+  const thirdOffset = offsets.find((offset) => offset === 3 || offset === 4);
+  if (thirdOffset === undefined) return null;
+  const major = thirdOffset === 4;
+
+  let target: number[];
+  if (op === 'P') target = [rootPc, rootPc + (major ? 3 : 4), rootPc + 7];
+  else if (op === 'L') {
+    target = major ? [rootPc + 4, rootPc + 7, rootPc + 11] : [rootPc + 8, rootPc, rootPc + 3];
+  } else {
+    target = major ? [rootPc + 9, rootPc, rootPc + 4] : [rootPc + 3, rootPc + 7, rootPc];
+  }
+  target = target.map(pc12);
+
+  const notes = minimalVoicing(chord.notes, target);
+  return chordFromVoicing(chord, triadRoot(target), notes, scale, tonicMidi);
+}
+
+export function upgradeChord(
+  chord: Chord,
+  previous: number[],
+  kind: ChordExtension,
+  scale?: ScaleDef,
+  tonicMidi?: number,
+): Chord {
+  const rootPc = pc12(chord.rootMidi);
+  const pcs = chordPitchClasses(chord);
+  let target = [...pcs];
+
+  if (kind === '7th') {
+    target.push((rootPc + 10) % 12);
+  } else if (kind === '9th') {
+    target.push((rootPc + 10) % 12, (rootPc + 2) % 12);
+  } else if (kind === 'sus') {
+    target = target.filter((pc) => {
+      const offset = (pc - rootPc + 12) % 12;
+      return offset !== 3 && offset !== 4;
+    });
+    target.push((rootPc + 5) % 12);
+  } else {
+    target = target.filter((pc) => {
+      const offset = (pc - rootPc + 12) % 12;
+      return offset !== 6 && offset !== 7;
+    });
+    target.push((rootPc + 6) % 12, (rootPc + 1) % 12);
+  }
+
+  const notes = minimalVoicing(previous.length > 0 ? previous : chord.notes, target);
+  const next = chordFromVoicing(chord, rootPc, notes, scale, tonicMidi);
+  const label = kind === '7th' ? '7' : kind === '9th' ? '9' : kind === 'sus' ? 'sus4' : '7alt';
+  next.name = `${NOTE_NAMES[rootPc]}${qualitySuffix(rootPc, [...new Set(notes.map(pc12))])}${label}`;
+  return next;
+}
+
+export function functionalRoman(chord: Chord, scale: ScaleDef, tonicMidi: number): string {
+  const tonicPc = pc12(tonicMidi);
+  const rootPc = pc12(chord.rootMidi);
+  const relativeRoot = (rootPc - tonicPc + 12) % 12;
+  const degree = scale.intervals.indexOf(relativeRoot);
+  const close = [0, ...chordPitchClasses(chord).map((pc) => (pc - rootPc + 12) % 12)]
+    .filter((value, index, array) => array.indexOf(value) === index)
+    .sort((a, b) => a - b);
+  const bassPc = pc12(Math.min(...chord.notes));
+
+  let numeral: string;
+  if (degree >= 0) {
+    numeral = romanAnalysis(degree, close, scale);
+    const dominantShape = close[1] === 4 && close[2] === 7 && close[3] === 10;
+    if (dominantShape && degree !== 4) {
+      const diatonic = buildChord(scale, degree, tonicMidi + 12, 4);
+      const diatonicDominant =
+        diatonic.notes[1] - diatonic.notes[0] === 4 &&
+        diatonic.notes[3] - diatonic.notes[0] === 10;
+      if (!diatonicDominant) {
+        const target = (degree + 3) % 7;
+        const targetChord = buildChord(scale, target, tonicMidi + 12, 3);
+        numeral = `V7/${targetChord.roman}`;
+      }
+    }
+  } else {
+    const target = scale.intervals.findIndex((interval) => (interval + 7) % 12 === relativeRoot);
+    if (target >= 0) {
+      const targetChord = buildChord(scale, target, tonicMidi + 12, 3);
+      const quality = close[1] === 3 ? 'm' : close[3] === 10 ? '7' : '';
+      numeral = `V${quality}/${targetChord.roman}`;
+    } else {
+      numeral = `${NOTE_NAMES[rootPc]}${qualitySuffix(rootPc, close)}`;
+    }
+  }
+
+  if (bassPc !== rootPc && !numeral.includes('/')) {
+    numeral += `/${NOTE_NAMES[bassPc]}`;
+  }
+  return numeral;
 }

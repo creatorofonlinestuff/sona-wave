@@ -1,3 +1,5 @@
+import { TuningConfig, buildTuningConfig, frequencyForMidi } from '../tuning';
+
 export type WaveName = 'sine' | 'triangle' | 'sawtooth' | 'square' | 'custom';
 export type FilterKind = 'lowpass' | 'highpass';
 export type VoicePreset = 'synth' | 'pad' | 'bass' | 'lead' | 'chord';
@@ -148,9 +150,23 @@ export class SonaEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private waveCache = new Map<string, PeriodicWave>();
   private voices = new Map<number, Voice>();
+  private scheduledVoices = new Set<Voice>();
+  private tuning: TuningConfig = buildTuningConfig(60, '12-TET');
 
   isReady(): boolean {
     return this.ctx !== null;
+  }
+
+  setTuning(config: TuningConfig): void {
+    this.tuning = config;
+  }
+
+  getTuning(): TuningConfig {
+    return this.tuning;
+  }
+
+  currentTime(): number {
+    return this.ctx?.currentTime ?? 0;
   }
 
   getState(): 'idle' | 'running' | 'suspended' | 'closed' {
@@ -367,14 +383,17 @@ export class SonaEngine {
     return wave;
   }
 
-  noteOn(midi: number, velocity = 0.8, preset: VoicePreset = 'synth'): void {
+  private createVoice(
+    midi: number,
+    velocity: number,
+    preset: VoicePreset,
+    start: number,
+  ): Voice | null {
     const ctx = this.ctx;
-    if (!ctx || !this.voiceBus) return;
-    if (this.voices.has(midi)) this.noteOff(midi, 0.02);
+    if (!ctx || !this.voiceBus) return null;
 
     const base = { ...this.params, ...PRESET_OVERRIDES[preset] };
-    const now = ctx.currentTime;
-    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+    const freq = frequencyForMidi(midi, this.tuning);
 
     const oscA = ctx.createOscillator();
     const oscB = ctx.createOscillator();
@@ -399,31 +418,29 @@ export class SonaEngine {
 
     const gain = ctx.createGain();
     const peak = Math.max(0.001, velocity * 0.5);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + base.attack);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(peak, start + base.attack);
     gain.gain.linearRampToValueAtTime(
       Math.max(0.0002, peak * base.sustain),
-      now + base.attack + base.decay,
+      start + base.attack + base.decay,
     );
 
     oscA.connect(gainA).connect(filter);
     oscB.connect(gainB).connect(filter);
     filter.connect(gain).connect(this.voiceBus);
-    oscA.start(now);
-    oscB.start(now);
+    oscA.start(start);
+    oscB.start(start);
 
-    this.voices.set(midi, { oscA, oscB, gain, filter, release: base.release });
+    return { oscA, oscB, gain, filter, release: base.release };
   }
 
-  noteOff(midi: number, releaseOverride?: number): void {
-    const voice = this.voices.get(midi);
+  private releaseVoice(voice: Voice, release: number, at: number, onEnded?: () => void): void {
     const ctx = this.ctx;
-    if (!voice || !ctx) return;
-    const now = ctx.currentTime;
-    const release = releaseOverride ?? voice.release;
-    voice.gain.gain.cancelScheduledValues(now);
-    voice.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.01, release / 3.5));
-    const stopAt = now + release + 0.15;
+    if (!ctx) return;
+    const start = Math.max(ctx.currentTime, at);
+    voice.gain.gain.cancelScheduledValues(start);
+    voice.gain.gain.setTargetAtTime(0.0001, start, Math.max(0.01, release / 3.5));
+    const stopAt = start + release + 0.15;
     try {
       voice.oscA.stop(stopAt);
       voice.oscB.stop(stopAt);
@@ -435,23 +452,56 @@ export class SonaEngine {
       voice.oscB.disconnect();
       voice.gain.disconnect();
       voice.filter.disconnect();
+      onEnded?.();
     };
+  }
+
+  noteOn(midi: number, velocity = 0.8, preset: VoicePreset = 'synth', when?: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.voices.has(midi)) this.noteOff(midi, 0.02);
+    const start = Math.max(ctx.currentTime, when ?? ctx.currentTime);
+    const voice = this.createVoice(midi, velocity, preset, start);
+    if (voice) this.voices.set(midi, voice);
+  }
+
+  noteOff(midi: number, releaseOverride?: number, when?: number): void {
+    const voice = this.voices.get(midi);
+    if (!voice) return;
+    this.releaseVoice(voice, releaseOverride ?? voice.release, when ?? this.currentTime());
     this.voices.delete(midi);
   }
 
-  playNote(midi: number, duration: number, velocity = 0.8, preset: VoicePreset = 'synth'): void {
-    this.noteOn(midi, velocity, preset);
-    window.setTimeout(() => this.noteOff(midi), Math.max(30, duration * 1000));
+  playNote(
+    midi: number,
+    duration: number,
+    velocity = 0.8,
+    preset: VoicePreset = 'synth',
+    when?: number,
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const start = Math.max(ctx.currentTime, when ?? ctx.currentTime);
+    const voice = this.createVoice(midi, velocity, preset, start);
+    if (!voice) return;
+    this.scheduledVoices.add(voice);
+    this.releaseVoice(voice, voice.release, start + Math.max(0.03, duration), () => {
+      this.scheduledVoices.delete(voice);
+    });
   }
 
   stopAll(): void {
     for (const midi of [...this.voices.keys()]) this.noteOff(midi, 0.05);
+    for (const voice of [...this.scheduledVoices]) {
+      this.releaseVoice(voice, 0.05, this.currentTime());
+    }
+    this.scheduledVoices.clear();
   }
 
-  playDrum(kind: DrumKind, velocity = 0.8): void {
+  playDrum(kind: DrumKind, velocity = 0.8, when?: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.drumBus) return;
-    const now = ctx.currentTime;
+    const now = Math.max(ctx.currentTime, when ?? ctx.currentTime);
 
     if (kind === 'kick') {
       const osc = ctx.createOscillator();

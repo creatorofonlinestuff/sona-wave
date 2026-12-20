@@ -14,15 +14,15 @@ SonaWave runs entirely in the browser with the native Web Audio API and Canvas. 
 
 | Area | What you get |
 | --- | --- |
-| **Harmony & raga** | Western modes (Major, Dorian, Mixolydian, Harmonic Minor, Lydian) and Indian ragas (Yaman, Bhairav, Kafi, Bhairavi, Charukeshi, Kirwani), 12-TET and just-intonation / 22-shruti telemetry, voice-led progressions, Swara labels and a harmonic tension arc. |
-| **Synth** | Polyphonic dual-oscillator voice, 16 Fourier harmonic drawbars, ADSR, resonant low/high-pass filter, chorus and algorithmic reverb, plus a two-octave playable keyboard. |
-| **Sequencer** | 16-step drum, bass, chord and melody lanes that are all click-editable, procedural kick/snare/hat/tabla, swing, tempo and four genre presets. |
+| **Harmony & raga** | Western modes (Major, Dorian, Mixolydian, Harmonic Minor, Natural Minor, Melodic Minor, Lydian) and Indian ragas (Yaman, Bhairav, Kafi, Bhairavi, Charukeshi, Kirwani), 12-TET and 22-Shruti just-intonation telemetry, Z12 pitch-class algebra, Thaat / Melakarta identification, interval-class vectors, voice-led progressions, Swara labels and a harmonic tension arc. |
+| **Synth** | Polyphonic dual-oscillator voice tuned from the 22-Shruti ratio table in JI mode, 16 Fourier harmonic drawbars, ADSR, resonant low/high-pass filter, chorus and algorithmic reverb, plus a two-octave playable keyboard with note, Swara and QWERTY labels. |
+| **Sequencer** | 16-step drum, bass, chord and melody lanes that are all click-editable with pitch nudge, velocity and gate controls, procedural kick/snare/hat/tabla, swing, tempo and six genre presets. Sample-accurate lookahead scheduling keeps every track locked to the Web Audio clock. |
 | **Math Music Maker** | Procedural motifs from a Markov transition matrix, Euclidean rhythms, the logistic map, an L-system grammar and golden-ratio / Fibonacci spacing - each with a "How this is calculated" breakdown. |
 | **AI co-producer** | A deterministic music-theory engine turns a mood prompt into a four-part arrangement with humanised timing and velocity. The critic suggests secondary dominants, tritone substitutions and modal interchange with A/B auditioning. |
 | **Psychoacoustics** | Plomp-Levelt critical-band roughness, stereo goniometer, FFT waterfall spectrogram and harmonic tension readings. |
 | **Mastering** | Three-band EQ, glue compressor with gain-reduction meter, Haas widener, tape saturation, brickwall limiter, integrated LUFS / true peak / range readouts and A/B bypass. |
-| **Live input** | Microphone tuner with YIN-style pitch detection, cents and Hz, or drop an MP3/WAV to inspect its key, estimated BPM, LUFS, true peak and spectrum. |
-| **Exports** | 16-bit WAV master or isolated stems, 192 kbps MP3, and a standard multi-track MIDI file for FL Studio, Ableton or Logic. |
+| **Live input** | Microphone tuner with YIN-style pitch detection, cents and Hz, or drop an MP3/WAV to inspect its key with cent offset, estimated BPM, LUFS, true peak and spectrum. |
+| **Exports** | 16-bit WAV master or isolated stems, 192 kbps MP3, and a standard multi-track MIDI file for FL Studio, Ableton or Logic. In 22-Shruti mode the MIDI export emits per-note pitch-bend events from each interval's exact cent deviation. |
 | **Design system** | Archival parchment light theme and Velvet Midnight dark theme, Fraunces + Inter + JetBrains Mono, container-query layout and a `Ctrl/⌘ K` command palette. |
 
 ## Three studio densities
@@ -66,16 +66,18 @@ Chord tones glow amber on the keyboard while a chord or the sequencer plays.
 | Model | Where it is used |
 | --- | --- |
 | **Plomp-Levelt dissonance** `d(x) = e^(-3.5x) - e^(-5.75x)`, `x = Δf / CB(f)` | Roughness meter and tension curve |
-| **Just intonation** `f = f₀ · 2^oct · r`, `r ∈ {1/1, 16/15, 9/8, … 15/8}` | Shruti tuning telemetry |
-| **Minimal-motion voice leading** `argmin Σ |voiceᵢ - previousᵢ|` | Chord inversions |
+| **Z12 pitch-class algebra** bitmask scales, interval vectors, inversion and transposition | Theory engine, Thaat / Melakarta matching |
+| **22-Shruti just intonation** `f = f_Sa · r_k · 2^octave`, `r_k ∈ {1/1, 256/243, 16/15, … 243/128}` | Microtonal synth, Swara telemetry, MIDI bends |
+| **Neo-Riemannian P/L/R** plus `argmin` L1/L2 voice movement | Upgrade My Chords |
 | **Markov walk** `P(dₙ₊₁ = j | dₙ = i) ∝ e^(-0.85|i-j|)` | Math Music Maker |
 | **Euclidean rhythm** `E(k, n)` | Maximal-even drum and melody gates |
 | **Logistic map** `xₙ₊₁ = r xₙ(1 - xₙ)` | Chaotic pitch, dynamics and drum gates |
 | **Golden ratio** `φ = (1+√5)/2`, `onsetᵢ = ⌊16·{iφ}⌋` | Golden canon |
+| **Lookahead scheduling** `tₙ₊₁ = tₙ + Δt(swing)` against `AudioContext.currentTime` | Drift-free multi-track playback |
 | **LUFS gating** K-weighting, 400 ms blocks, absolute/relative gates | Mastering loudness |
 | **YIN pitch** cumulative mean normalized difference | Tuner and note detection |
 | **Chroma + Krumhansl profiles** | Key detection for dropped audio |
-| **Onset autocorrelation** | Tempo estimation for dropped audio |
+| **Onset autocorrelation + tempo prior** | Tempo estimation for dropped audio |
 
 Every insight is written in plain language first; the equations live in an optional disclosure.
 
@@ -85,15 +87,17 @@ Every insight is written in plain language first; the equations live in an optio
 src/
   components/          studio panels, keyboard, visualizers, palette, MathLab
   lib/
-    harmony.ts         scales, ragas, tuning, chords, voice leading, roughness
+    harmony.ts         scales, ragas, chords, Neo-Riemannian, voice leading, roughness
+    tuning.ts          Z12 algebra, 22-Shruti table, Swara/Thaat/Melakarta mapping
     producer.ts        mood-to-arrangement composer and MIDI track builder
     mathMusic.ts       Markov, Euclidean, logistic, L-system, golden models
     analysis.ts        FFT, chroma key detection, BPM, spectrum
-    lufs.ts            gated loudness approximation
-    wav.ts / midi.ts   pure binary encoders
-    persistence.ts     versioned self-healing localStorage envelopes
+    lufs.ts            gated K-weighted loudness
+    wav.ts / midi.ts   pure binary encoders with pitch-bend support
+    persistence.ts     versioned self-healing storage with migration chains
     audio/
-      engine.ts        live Web Audio graph and procedural instruments
+      engine.ts        microtonal Web Audio graph and procedural instruments
+      scheduler.ts     sample-accurate lookahead transport
       offline.ts       OfflineAudioContext bounce and stem rendering
       mp3.ts           lazy-loaded lamejs MP3 encoding
   styles/              design tokens + adaptive layout

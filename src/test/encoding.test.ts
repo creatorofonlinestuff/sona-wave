@@ -78,6 +78,27 @@ describe('MIDI encoding', () => {
     expect(count([0xff, 0x51, 0x03, 0x07, 0xa1, 0x20])).toBe(1);
     expect(count([0xff, 0x2f, 0x00])).toBe(2);
   });
+
+  it('emits pitch-bend events for microtonal notes', () => {
+    const bytes = encodeMidi(
+      [
+        {
+          name: 'Micro',
+          channel: 0,
+          notes: [{ midi: 60, startTick: 0, durationTicks: 480, velocity: 90, cents: 50 }],
+        },
+      ],
+      120,
+    );
+    const array = Array.from(bytes);
+    const count = (needle: number[]) =>
+      array.reduce((total, value, index) => {
+        if (value !== needle[0]) return total;
+        return needle.every((part, offset) => array[index + offset] === part) ? total + 1 : total;
+      }, 0);
+    expect(count([0xe0, 0x00, 0x50])).toBe(1);
+    expect(count([0xe0, 0x00, 0x40])).toBe(1);
+  });
 });
 
 describe('LUFS approximation', () => {

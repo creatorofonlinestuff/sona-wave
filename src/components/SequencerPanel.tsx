@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Arrangement, DrumPattern, VIBE_PRESETS } from '../lib/producer';
 import { Icon } from './Icon';
@@ -25,6 +26,7 @@ export function SequencerPanel({
   onStop,
   onToggleDrum,
   onToggleNote,
+  onAdjustNote,
   bpm,
   onBpmChange,
   swing,
@@ -40,6 +42,11 @@ export function SequencerPanel({
   onStop: () => void;
   onToggleDrum: (row: keyof DrumPattern, step: number) => void;
   onToggleNote: (track: 'chords' | 'bass' | 'melody', step: number) => void;
+  onAdjustNote: (
+    track: 'chords' | 'bass' | 'melody',
+    step: number,
+    patch: { pitchDelta?: number; velocity?: number; length?: number },
+  ) => void;
   bpm: number;
   onBpmChange: (value: number) => void;
   swing: number;
@@ -47,6 +54,13 @@ export function SequencerPanel({
   onPreset: (vibe: string) => void;
   activePresetId: string;
 }) {
+  const [selected, setSelected] = useState<{ track: 'chords' | 'bass' | 'melody'; step: number } | null>(
+    null,
+  );
+  const selectedNotes = selected
+    ? arrangement[selected.track].filter((note) => note.step === selected.step)
+    : [];
+
   return (
     <section className={`card ${className ?? ''}`} aria-labelledby="sequencer-title">
       <div className="card-head">
@@ -127,7 +141,10 @@ export function SequencerPanel({
                       aria-label={`Toggle ${row.label} step ${step + 1}`}
                       aria-pressed={active}
                       title={atStep.map((note) => `MIDI ${note.midi}`).join(' · ') || `Add ${row.label}`}
-                      onClick={() => onToggleNote(row.key, step)}
+                      onClick={() => {
+                        setSelected({ track: row.key, step });
+                        onToggleNote(row.key, step);
+                      }}
                     />
                   );
                 })}
@@ -144,6 +161,69 @@ export function SequencerPanel({
         <span>12 · beat</span>
         <span>16</span>
       </div>
+
+      {selected ? (
+        <div className="note-editor">
+          <div className="note-editor-head">
+            <span className="tag tag--accent">
+              {selected.track} · step {selected.step + 1}
+            </span>
+            <span className="mono">
+              {selectedNotes.length
+                ? selectedNotes.map((note) => note.midi).join(' · ')
+                : 'empty · click the step again to add'}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label="Close note editor"
+              onClick={() => setSelected(null)}
+            >
+              <Icon name="x" size={11} />
+            </button>
+          </div>
+          <div className="control-grid">
+            <div className="field">
+              <span className="field-label">Pitch</span>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={selectedNotes.length === 0}
+                  onClick={() => onAdjustNote(selected.track, selected.step, { pitchDelta: -1 })}
+                >
+                  − 1
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={selectedNotes.length === 0}
+                  onClick={() => onAdjustNote(selected.track, selected.step, { pitchDelta: 1 })}
+                >
+                  + 1
+                </button>
+              </div>
+            </div>
+            <Slider
+              label="Velocity"
+              min={1}
+              max={127}
+              value={selectedNotes[0]?.velocity ?? 1}
+              disabled={selectedNotes.length === 0}
+              onChange={(value) => onAdjustNote(selected.track, selected.step, { velocity: value })}
+            />
+            <Slider
+              label="Gate"
+              min={1}
+              max={8}
+              value={selectedNotes[0]?.length ?? 1}
+              disabled={selectedNotes.length === 0}
+              onChange={(value) => onAdjustNote(selected.track, selected.step, { length: value })}
+              format={(value) => `${value} step${value > 1 ? 's' : ''}`}
+            />
+          </div>
+        </div>
+      ) : null}
 
       <div className="divider" />
       <div className="control-grid">

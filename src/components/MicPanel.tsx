@@ -210,7 +210,13 @@ export function MicPanel({ className, theme }: { className?: string; theme: Them
             <div className="readout">
               <span>Key</span>
               <strong>
-                {fileAnalysis.key ? `${fileAnalysis.key.tonic} ${fileAnalysis.key.mode}` : '–'}
+                {fileAnalysis.key
+                  ? `${fileAnalysis.key.tonic} ${fileAnalysis.key.mode}${
+                      Math.abs(fileAnalysis.key.centsOffset) >= 1
+                        ? ` ${fileAnalysis.key.centsOffset > 0 ? '+' : ''}${fileAnalysis.key.centsOffset.toFixed(0)}¢`
+                        : ''
+                    }`
+                  : '–'}
               </strong>
             </div>
             <div className="readout">

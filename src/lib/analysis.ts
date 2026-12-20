@@ -102,10 +102,71 @@ function correlate(a: ArrayLike<number>, b: ArrayLike<number>): number {
   return numerator / (Math.sqrt(varA * varB) || 1);
 }
 
+export function circularMeanCents(deviations: number[], weights?: number[]): number {
+  let sin = 0;
+  let cos = 0;
+  let total = 0;
+  deviations.forEach((cents, index) => {
+    const weight = weights?.[index] ?? 1;
+    const angle = (2 * Math.PI * cents) / 100;
+    sin += Math.sin(angle) * weight;
+    cos += Math.cos(angle) * weight;
+    total += weight;
+  });
+  if (total === 0) return 0;
+  return (Math.atan2(sin, cos) / (2 * Math.PI)) * 100;
+}
+
+export function estimateTuningCents(
+  samples: Float32Array,
+  sampleRate: number,
+  maxFrames = 120,
+): number {
+  const size = 4096;
+  if (samples.length < size || sampleRate <= 0) return 0;
+  const window = new Float64Array(size);
+  for (let i = 0; i < size; i++) window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (size - 1));
+
+  const deviations: number[] = [];
+  const weights: number[] = [];
+  const frames = Math.min(maxFrames, Math.floor((samples.length - size) / size) + 1);
+  for (let frame = 0; frame < frames; frame++) {
+    const offset = frame * size;
+    const re = new Float64Array(size);
+    const im = new Float64Array(size);
+    for (let i = 0; i < size; i++) re[i] = samples[offset + i] * window[i];
+    fftInPlace(re, im);
+
+    const magnitudes = new Float64Array(size / 2);
+    let maximum = 0;
+    for (let bin = 1; bin < size / 2; bin++) {
+      magnitudes[bin] = Math.hypot(re[bin], im[bin]);
+      maximum = Math.max(maximum, magnitudes[bin]);
+    }
+    for (let bin = 2; bin < size / 2 - 1; bin++) {
+      const magnitude = magnitudes[bin];
+      if (magnitude < maximum * 0.12) continue;
+      if (magnitude <= magnitudes[bin - 1] || magnitude < magnitudes[bin + 1]) continue;
+      const denominator = magnitudes[bin - 1] - 2 * magnitude + magnitudes[bin + 1];
+      const shift =
+        Math.abs(denominator) > 1e-9
+          ? (0.5 * (magnitudes[bin - 1] - magnitudes[bin + 1])) / denominator
+          : 0;
+      const frequency = ((bin + Math.max(-0.5, Math.min(0.5, shift))) * sampleRate) / size;
+      if (frequency < 55 || frequency > 5000) continue;
+      const midiFloat = 69 + 12 * Math.log2(frequency / 440);
+      deviations.push((midiFloat - Math.round(midiFloat)) * 100);
+      weights.push(magnitude / Math.sqrt(frequency));
+    }
+  }
+  return circularMeanCents(deviations, weights);
+}
+
 export interface KeyGuess {
   tonic: string;
   mode: 'major' | 'minor';
   confidence: number;
+  centsOffset: number;
 }
 
 export function detectKey(channels: Float32Array[], sampleRate: number): KeyGuess | null {
@@ -138,6 +199,7 @@ export function detectKey(channels: Float32Array[], sampleRate: number): KeyGues
     tonic: NOTE_NAMES[bestTonic],
     mode: bestMode,
     confidence: Math.max(0, Math.min(1, bestScore)),
+    centsOffset: estimateTuningCents(mono, sampleRate),
   };
 }
 
@@ -168,6 +230,8 @@ export function detectBpm(samples: Float32Array, sampleRate: number): number {
     let score = 0;
     for (let i = lag; i < normalized.length; i++) score += normalized[i] * normalized[i - lag];
     score /= normalized.length - lag;
+    const tempoPrior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.4, 2));
+    score *= tempoPrior;
     if (score > bestScore) {
       bestScore = score;
       bestBpm = bpm;

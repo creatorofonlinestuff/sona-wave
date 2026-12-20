@@ -865,6 +865,48 @@ select:focus,
   opacity: 0.6;
 }
 
+.key-swara {
+  font-size: 6.8px;
+  letter-spacing: 0.01em;
+  color: var(--accent-warm);
+  opacity: 0.9;
+}
+
+.key-cents {
+  font-size: 6.5px;
+  color: var(--accent-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.note-editor {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+.note-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.note-editor-head .mono {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  color: var(--text-secondary);
+}
+
+.note-editor .control-grid {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+}
+
 .black-key .key-note,
 .black-key .key-shortcut {
   font-size: 7px;
@@ -1562,6 +1604,13 @@ select:focus,
   flex-direction: column;
   gap: 6px;
   margin-top: 10px;
+}
+
+.critic-list--scroll {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
 }
 
 .critic-item {

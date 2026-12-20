@@ -7,9 +7,15 @@ import {
   WESTERN_MODES,
   getScale,
   noteName,
-  shrutiTelemetry,
   suggestHarmonicUpgrades,
 } from '../lib/harmony';
+import {
+  intervalVector,
+  matchThaat,
+  melakartaNumber,
+  pitchClassMask,
+  shrutiTelemetry,
+} from '../lib/tuning';
 import { Icon } from './Icon';
 import { Segmented } from './ui';
 import { TensionArc } from './Visualizers';
@@ -22,6 +28,7 @@ export function HarmonyPanel({
   onScaleChange,
   tuning,
   onTuningChange,
+  saFrequency,
   progression,
   onRegenerate,
   onAuditionChord,
@@ -39,6 +46,7 @@ export function HarmonyPanel({
   onScaleChange: (id: string) => void;
   tuning: TuningSystem;
   onTuningChange: (tuning: TuningSystem) => void;
+  saFrequency: number;
   progression: Chord[];
   onRegenerate: () => void;
   onAuditionChord: (chord: Chord) => void;
@@ -52,8 +60,12 @@ export function HarmonyPanel({
   const scale = getScale(scaleId);
   const selected = progression[selectedIndex] ?? progression[0];
   const telemetry = shrutiTelemetry(scale, tuning);
+  const scaleMask = pitchClassMask(scale.intervals);
+  const thaat = matchThaat(scaleMask)[0];
+  const melakarta = melakartaNumber(scaleMask);
+  const intervalClasses = intervalVector(scaleMask);
   const [showUpgrades, setShowUpgrades] = useState(false);
-  const upgrades = showUpgrades ? suggestHarmonicUpgrades(progression) : [];
+  const upgrades = showUpgrades ? suggestHarmonicUpgrades(progression, scale, rootMidi) : [];
 
   return (
     <section className={`card ${className ?? ''}`} aria-labelledby="harmony-title">
@@ -114,7 +126,7 @@ export function HarmonyPanel({
             onChange={(value) => onTuningChange(value as TuningSystem)}
             options={[
               { value: '12-TET', label: '12-TET' },
-              { value: 'just', label: 'Just / Shruti' },
+              { value: 'just', label: '22-Shruti JI' },
             ]}
           />
         </div>
@@ -137,7 +149,7 @@ export function HarmonyPanel({
             <strong>{chord.name}</strong>
             <span>
               {chord.roman}
-              {scale.tradition === 'indian' ? ` · ${chord.swara}` : ''}
+              {scale.tradition === 'indian' || tuning === 'just' ? ` · ${chord.swara}` : ''}
             </span>
           </button>
         ))}
@@ -147,7 +159,7 @@ export function HarmonyPanel({
         <div className="btn-row" style={{ marginTop: 10 }}>
           <span className="mono" style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
             {selected.notes.map(noteName).join(' · ')}
-            {scale.tradition === 'indian' ? ` · ${selected.swara}` : ''}
+            {scale.tradition === 'indian' || tuning === 'just' ? ` · ${selected.swara}` : ''}
           </span>
           <span style={{ flex: 1 }} />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAuditionChord(selected)}>
@@ -167,7 +179,7 @@ export function HarmonyPanel({
       ) : null}
 
       {showUpgrades ? (
-        <div className="critic-list">
+        <div className="critic-list critic-list--scroll">
           {upgrades.map((upgrade, index) => (
             <div className="critic-item critic-item--static" key={`${upgrade.title}-${index}`}>
               <span className="critic-icon">
@@ -216,11 +228,26 @@ export function HarmonyPanel({
             Shruti / interval telemetry · {tuning}
           </p>
           <div className="tag-row">
+            <span className="tag tag--accent">Sa {saFrequency.toFixed(1)} Hz</span>
             {telemetry.map((reading) => (
-              <span className="tag" key={reading.degree} title={`${reading.semitones} semitones`}>
+              <span
+                className="tag"
+                key={reading.degree}
+                title={`${reading.semitones} semitones${reading.shruti ? ` · ${reading.shruti}` : ''}`}
+              >
                 {reading.degree} {reading.ratio} · {reading.cents}¢
               </span>
             ))}
+          </div>
+          <div className="tag-row" style={{ marginTop: 6 }}>
+            <span className="tag">{thaat.name} Thaat</span>
+            {melakarta ? (
+              <span className="tag">
+                Melakarta {melakarta.number}
+                {melakarta.name.startsWith('Melakarta') ? '' : ` · ${melakarta.name}`}
+              </span>
+            ) : null}
+            <span className="tag">ICV [{intervalClasses.join('')}]</span>
           </div>
         </>
       ) : null}

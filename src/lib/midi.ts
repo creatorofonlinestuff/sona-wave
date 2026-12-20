@@ -3,6 +3,7 @@ export interface MidiNote {
   startTick: number;
   durationTicks: number;
   velocity: number;
+  cents?: number;
 }
 
 export interface MidiTrack {
@@ -73,7 +74,13 @@ function buildTrack(name: string, channel: number, notes: MidiNote[]): Uint8Arra
     const velocity = Math.max(1, Math.min(127, Math.round(note.velocity)));
     const start = Math.max(0, Math.round(note.startTick));
     const end = start + Math.max(1, Math.round(note.durationTicks));
-    events.push({ tick: start, order: 1, bytes: [0x90 | (channel & 0x0f), midi, velocity] });
+    const cents = note.cents ?? 0;
+    if (Math.abs(cents) >= 0.5) {
+      const bend = Math.max(0, Math.min(16383, Math.round(8192 + (cents / 200) * 8192)));
+      events.push({ tick: start, order: 2, bytes: [0xe0 | (channel & 0x0f), bend & 0x7f, (bend >> 7) & 0x7f] });
+      events.push({ tick: end, order: 1, bytes: [0xe0 | (channel & 0x0f), 0, 64] });
+    }
+    events.push({ tick: start, order: 3, bytes: [0x90 | (channel & 0x0f), midi, velocity] });
     events.push({ tick: end, order: 0, bytes: [0x80 | (channel & 0x0f), midi, 0] });
   }
   events.sort((a, b) => a.tick - b.tick || a.order - b.order || a.bytes[1] - b.bytes[1]);

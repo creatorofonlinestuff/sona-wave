@@ -87,6 +87,47 @@ function useCanvas(draw: DrawFn, deps: unknown[], theme: Theme) {
   return canvasRef;
 }
 
+function ratioToPair(value: number): [number, number] {
+  let best: [number, number] = [3, 2];
+  let error = Number.POSITIVE_INFINITY;
+  for (let denominator = 1; denominator <= 7; denominator++) {
+    const numerator = Math.max(1, Math.round(value * denominator));
+    const distance = Math.abs(value - numerator / denominator);
+    if (distance < error) {
+      error = distance;
+      best = [numerator, denominator];
+    }
+  }
+  return best;
+}
+
+function drawIdleLissajous(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  colors: CanvasColors,
+  time: number,
+  ratio: number,
+  tempo: number,
+) {
+  const [a, b] = ratioToPair(ratio);
+  const phase = (time / 1000) * (tempo / 60) * 0.9;
+  ctx.save();
+  ctx.strokeStyle = colors.cool;
+  ctx.globalAlpha = 0.5;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  const cycles = Math.max(a, b) * 2;
+  for (let t = 0; t <= Math.PI * 2 * cycles; t += 0.035) {
+    const x = width / 2 + Math.sin(a * t + phase) * width * 0.34;
+    const y = height / 2 + Math.sin(b * t) * height * 0.34;
+    if (t === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawIdleWave(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -116,12 +157,16 @@ export function Scope({
   kind = 'wave',
   label,
   tall = false,
+  ratio = 1.5,
+  tempo = 96,
 }: {
   analyser: AnalyserNode | null;
   theme: Theme;
   kind?: 'wave' | 'spectrum';
   label: string;
   tall?: boolean;
+  ratio?: number;
+  tempo?: number;
 }) {
   const dataRef = useRef<Uint8Array | null>(null);
 
@@ -151,7 +196,7 @@ export function Scope({
           }
           ctx.globalAlpha = 1;
         } else {
-          drawIdleWave(ctx, width, height, colors, time);
+          drawIdleLissajous(ctx, width, height, colors, time, ratio, tempo);
         }
         return;
       }
@@ -195,7 +240,7 @@ export function Scope({
         ctx.globalAlpha = 1;
       }
     },
-    [analyser, kind],
+    [analyser, kind, ratio, tempo],
     theme,
   );
 

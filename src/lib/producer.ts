@@ -104,6 +104,20 @@ const SYNTHWAVE_DRUMS: DrumPattern = {
   tabla: pattern({}),
 };
 
+const NEOSOUL_DRUMS: DrumPattern = {
+  kick: pattern({ 0: 0.88, 3: 0.5, 6: 0.68, 10: 0.58, 14: 0.46 }),
+  snare: pattern({ 4: 0.5, 12: 0.56 }),
+  hat: pattern({ 2: 0.24, 5: 0.16, 7: 0.2, 10: 0.22, 13: 0.16, 15: 0.26 }),
+  tabla: pattern({ 9: 0.24 }),
+};
+
+const RAGAFUSION_DRUMS: DrumPattern = {
+  kick: pattern({ 0: 0.82, 8: 0.7 }),
+  snare: pattern({ 4: 0.4, 12: 0.46 }),
+  hat: pattern({ 2: 0.24, 6: 0.3, 10: 0.24, 14: 0.3 }),
+  tabla: pattern({ 3: 0.5, 7: 0.34, 11: 0.5, 15: 0.4 }),
+};
+
 const PRESETS: VibePreset[] = [
   {
     id: 'indipop',
@@ -130,6 +144,32 @@ const PRESETS: VibePreset[] = [
     rootMidi: 57,
     tags: ['lo-fi', 'nocturnal', 'warm'],
     drums: LOFI_DRUMS,
+  },
+  {
+    id: 'ragafusion',
+    label: 'Raga Fusion',
+    test: /raga fusion|fusion|charukeshi|east.?west/i,
+    title: 'Raga Fusion Drive',
+    bpm: 92,
+    swing: 0.06,
+    scaleId: 'charukeshi',
+    style: 'ambient',
+    rootMidi: 62,
+    tags: ['raga', 'fusion', 'tabla'],
+    drums: RAGAFUSION_DRUMS,
+  },
+  {
+    id: 'neosoul',
+    label: 'Neo-Soul',
+    test: /neo.?soul|jazz|soul|rhodes|sultry/i,
+    title: 'Velvet Neo-Soul',
+    bpm: 84,
+    swing: 0.16,
+    scaleId: 'dorian',
+    style: 'lofi',
+    rootMidi: 58,
+    tags: ['neo-soul', 'lush', 'laid-back'],
+    drums: NEOSOUL_DRUMS,
   },
   {
     id: 'yaman',
@@ -336,20 +376,29 @@ export function generateArrangement(vibe: string, seed = 1, options: Arrangement
 }
 
 export function critiqueArrangement(arrangement: Arrangement): CriticSuggestion[] {
-  return suggestHarmonicUpgrades(arrangement.progression).map((suggestion) => ({
+  return suggestHarmonicUpgrades(
+    arrangement.progression,
+    getScale(arrangement.scaleId),
+    arrangement.rootMidi,
+  ).map((suggestion) => ({
     title: suggestion.title,
     detail: suggestion.detail,
     chord: suggestion.chord,
   }));
 }
 
-export function arrangementToMidiTracks(arrangement: Arrangement, ppq = 480): MidiTrack[] {
+export function arrangementToMidiTracks(
+  arrangement: Arrangement,
+  ppq = 480,
+  centsFor?: (midi: number) => number,
+): MidiTrack[] {
   const stepTicks = ppq / 4;
   const toMidiNote = (note: TrackNote) => ({
     midi: note.midi,
     startTick: Math.max(0, Math.round(note.step * stepTicks + note.offset * stepTicks)),
     durationTicks: Math.max(1, Math.round(note.length * stepTicks)),
     velocity: note.velocity,
+    cents: centsFor ? centsFor(note.midi) : 0,
   });
 
   const drumNotes = [] as ReturnType<typeof toMidiNote>[];
@@ -367,6 +416,7 @@ export function arrangementToMidiTracks(arrangement: Arrangement, ppq = 480): Mi
           startTick: step * stepTicks,
           durationTicks: stepTicks / 2,
           velocity: Math.round(velocity * 127),
+          cents: 0,
         });
       }
     });

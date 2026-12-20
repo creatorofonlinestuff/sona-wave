@@ -8,6 +8,7 @@ import {
 } from './lib/audio/engine';
 import { StudioExport, renderArrangementPcm, renderArrangementWav } from './lib/audio/offline';
 import { encodeMp3 } from './lib/audio/mp3';
+import { LookaheadScheduler } from './lib/audio/scheduler';
 import { downloadBlob, slugify } from './lib/download';
 import {
   Chord,
@@ -15,13 +16,13 @@ import {
   TuningSystem,
   generateProgression,
   getScale,
-  midiToFreq,
   scaleMidi,
   tensionCurve,
 } from './lib/harmony';
 import { encodeMidi } from './lib/midi';
 import { fetchHarmonyReadings } from './lib/harmonyApi';
-import { createSafeStore } from './lib/persistence';
+import { createMigratingStore, createSafeStore } from './lib/persistence';
+import { buildTuningConfig, centsDeviation, frequencyForMidi, swaraForPc } from './lib/tuning';
 import {
   Arrangement,
   CriticSuggestion,
@@ -47,6 +48,14 @@ import { Icon } from './components/Icon';
 const INITIAL_VIBE = '1995 Biddu / Alisha Chinai breezy synth-pop hook';
 const INITIAL_ARRANGEMENT = generateArrangement(INITIAL_VIBE, 1);
 
+const VIBE_PROFILES: Array<[RegExp, Partial<SynthParams>, TuningSystem]> = [
+  [/lofi|rain|night/i, { cutoff: 1400, chorus: 0.32, reverb: 0.42, attack: 0.02 }, '12-TET'],
+  [/yaman|raga|fusion|indian/i, { cutoff: 3200, chorus: 0.18, reverb: 0.45, waveA: 'triangle' }, 'just'],
+  [/synthwave|analog|neon/i, { cutoff: 4200, chorus: 0.3, reverb: 0.2, waveA: 'sawtooth' }, '12-TET'],
+  [/neo.?soul|jazz|soul/i, { cutoff: 2400, chorus: 0.3, reverb: 0.3, attack: 0.012, decay: 0.35 }, 'just'],
+  [/indipop|biddu|alisha/i, { cutoff: 3000, chorus: 0.24, reverb: 0.25 }, '12-TET'],
+];
+
 interface UiPreferences {
   theme: Theme;
   mode: StudioMode;
@@ -71,14 +80,19 @@ const patchStore = createSafeStore<PatchSnapshot>('sonawave.patch', {
   synth: DEFAULT_SYNTH_PARAMS,
   master: DEFAULT_MASTER_PARAMS,
 });
-const sessionStore = createSafeStore<SessionSnapshot>('sonawave.session', {
-  vibe: INITIAL_VIBE,
-  seed: 1,
-  scaleId: INITIAL_ARRANGEMENT.scaleId,
-  rootMidi: INITIAL_ARRANGEMENT.rootMidi,
-  tuning: '12-TET',
-  arrangement: INITIAL_ARRANGEMENT,
-});
+const sessionStore = createMigratingStore<SessionSnapshot>(
+  'sonawave.session',
+  {
+    vibe: INITIAL_VIBE,
+    seed: 1,
+    scaleId: INITIAL_ARRANGEMENT.scaleId,
+    rootMidi: INITIAL_ARRANGEMENT.rootMidi,
+    tuning: '12-TET',
+    arrangement: INITIAL_ARRANGEMENT,
+  },
+  2,
+  { 1: (data) => data },
+);
 
 export default function App() {
   const [restored] = useState(() => ({
@@ -207,14 +221,40 @@ export default function App() {
 
   const progression = lockedProgression ?? generatedProgression;
 
+  const tuningConfig = useMemo(() => buildTuningConfig(rootMidi, tuning), [rootMidi, tuning]);
+
+  useEffect(() => {
+    engine.setTuning(tuningConfig);
+  }, [engine, tuningConfig]);
+
   const displayProgression = useMemo(() => {
-    const tensions = tensionCurve(progression, tuning);
+    const tensions = tensionCurve(progression, tuning, (midi) =>
+      frequencyForMidi(midi, tuningConfig),
+    );
     return progression.map((chord, index) => ({ ...chord, tension: tensions[index] ?? 0 }));
-  }, [progression, tuning]);
+  }, [progression, tuning, tuningConfig]);
 
   const selectedChord =
     displayProgression[Math.min(selectedChordIndex, displayProgression.length - 1)] ?? null;
   const suggestions = useMemo(() => critiqueArrangement(arrangement), [arrangement]);
+
+  const idleRatio = useMemo(() => {
+    if (!selectedChord || selectedChord.notes.length < 3) return 1.5;
+    return Math.pow(2, (selectedChord.notes[2] - selectedChord.notes[0]) / 12);
+  }, [selectedChord]);
+
+  const swaraLabels = useMemo(() => {
+    const labels = new Map<number, string>();
+    for (let midi = 60; midi <= 83; midi++) labels.set(midi, swaraForPc(midi - rootMidi));
+    return labels;
+  }, [rootMidi]);
+
+  const centsDeviations = useMemo(() => {
+    const deviations = new Map<number, number>();
+    if (tuning === '12-TET') return deviations;
+    for (let midi = 60; midi <= 83; midi++) deviations.set(midi, centsDeviation(midi, tuningConfig));
+    return deviations;
+  }, [tuning, tuningConfig]);
 
   useEffect(() => {
     if (firstArrangementEffect.current) {
@@ -248,6 +288,11 @@ export default function App() {
       setLockedProgression(null);
       setSelectedChordIndex(0);
       setArrangement((previous) => ({ ...previous, bpm: next.bpm, swing: next.swing }));
+      const profile = VIBE_PROFILES.find(([test]) => test.test(value));
+      if (profile) {
+        setSynth((previous) => ({ ...previous, ...profile[1] }));
+        setTuning(profile[2]);
+      }
       notify(next.title);
     },
     [seed, notify],
@@ -289,47 +334,46 @@ export default function App() {
 
   useEffect(() => {
     if (!playing) return;
-    let cancelled = false;
-    let step = 0;
-    let timer = 0;
 
-    const schedule = () => {
-      if (cancelled) return;
+    const stepDuration = (step: number): number => {
       const current = arrangementRef.current;
-      const stepDuration = 60 / current.bpm / 4;
-      setCurrentStep(step);
-
-      const drums = current.drums;
-      for (const kind of ['kick', 'snare', 'hat', 'tabla'] as const) {
-        const velocity = drums[kind][step] ?? 0;
-        if (velocity > 0) engine.playDrum(kind, velocity);
-      }
-      for (const note of current.chords) {
-        if (note.step === step) {
-          engine.playNote(note.midi, note.length * stepDuration * 0.92, note.velocity / 127, 'chord');
-        }
-      }
-      for (const note of current.bass) {
-        if (note.step === step) {
-          engine.playNote(note.midi, note.length * stepDuration * 0.9, note.velocity / 127, 'bass');
-        }
-      }
-      for (const note of current.melody) {
-        if (note.step === step) {
-          engine.playNote(note.midi, note.length * stepDuration * 0.88, note.velocity / 127, 'lead');
-        }
-      }
-
-      const swingFactor = step % 2 === 0 ? 1 + current.swing : 1 - current.swing;
-      step = (step + 1) % current.steps;
-      timer = window.setTimeout(schedule, stepDuration * 1000 * swingFactor);
+      const base = 60 / current.bpm / 4;
+      return base * (step % 2 === 0 ? 1 + current.swing : 1 - current.swing);
     };
 
-    schedule();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
+    const scheduler = new LookaheadScheduler(
+      () => engine.currentTime(),
+      stepDuration,
+      (step, time) => {
+        const current = arrangementRef.current;
+        const base = 60 / current.bpm / 4;
+        setCurrentStep(step);
+
+        for (const kind of ['kick', 'snare', 'hat', 'tabla'] as const) {
+          const velocity = current.drums[kind][step] ?? 0;
+          if (velocity > 0) engine.playDrum(kind, velocity, time);
+        }
+        for (const note of current.chords) {
+          if (note.step === step) {
+            engine.playNote(note.midi, note.length * base * 0.92, note.velocity / 127, 'chord', time);
+          }
+        }
+        for (const note of current.bass) {
+          if (note.step === step) {
+            engine.playNote(note.midi, note.length * base * 0.9, note.velocity / 127, 'bass', time);
+          }
+        }
+        for (const note of current.melody) {
+          if (note.step === step) {
+            engine.playNote(note.midi, note.length * base * 0.88, note.velocity / 127, 'lead', time);
+          }
+        }
+      },
+      arrangementRef.current.steps,
+    );
+
+    scheduler.start();
+    return () => scheduler.stop();
   }, [playing, engine]);
 
   const noteOn = useCallback(
@@ -432,6 +476,29 @@ export default function App() {
     });
   }, []);
 
+  const adjustNote = useCallback(
+    (
+      track: 'chords' | 'bass' | 'melody',
+      step: number,
+      patch: { pitchDelta?: number; velocity?: number; length?: number },
+    ) => {
+      setArrangement((previous) => ({
+        ...previous,
+        [track]: previous[track].map((note) =>
+          note.step === step
+            ? {
+                ...note,
+                midi: patch.pitchDelta !== undefined ? note.midi + patch.pitchDelta : note.midi,
+                velocity: patch.velocity ?? note.velocity,
+                length: patch.length ?? note.length,
+              }
+            : note,
+        ),
+      }));
+    },
+    [],
+  );
+
   const openAnalyzer = useCallback(() => {
     setMode('producer');
     window.setTimeout(() => {
@@ -444,7 +511,10 @@ export default function App() {
       setExporting(target);
       try {
         if (target === 'midi') {
-          const bytes = encodeMidi(arrangementToMidiTracks(arrangement), arrangement.bpm);
+          const bytes = encodeMidi(
+            arrangementToMidiTracks(arrangement, 480, (midi) => centsDeviation(midi, tuningConfig)),
+            arrangement.bpm,
+          );
           downloadBlob(
             new Blob([bytes], { type: 'audio/midi' }),
             `sonawave-${slugify(arrangement.title)}.mid`,
@@ -470,7 +540,7 @@ export default function App() {
         setExporting(null);
       }
     },
-    [arrangement, notify],
+    [arrangement, notify, tuningConfig],
   );
 
   const updateSynth = useCallback((patch: Partial<SynthParams>) => {
@@ -499,9 +569,9 @@ export default function App() {
   const roughFreqs = useMemo(
     () =>
       selectedChord
-        ? selectedChord.notes.map((note) => midiToFreq(note, tuning, rootMidi))
+        ? selectedChord.notes.map((note) => frequencyForMidi(note, tuningConfig))
         : [],
-    [selectedChord, tuning, rootMidi],
+    [selectedChord, tuningConfig],
   );
 
   const commands: CommandAction[] = [
@@ -582,6 +652,7 @@ export default function App() {
             }}
             tuning={tuning}
             onTuningChange={setTuning}
+            saFrequency={frequencyForMidi(rootMidi, tuningConfig)}
             progression={displayProgression}
             onRegenerate={regenerate}
             onAuditionChord={(chord) => void auditionChord(chord)}
@@ -601,6 +672,11 @@ export default function App() {
             theme={theme}
             activeNotes={heldNotes}
             chordTones={chordTones}
+            swaraLabels={swaraLabels}
+            centsDeviations={centsDeviations}
+            showSwara={tuning === 'just' || getScale(scaleId).tradition === 'indian'}
+            idleRatio={idleRatio}
+            tempo={arrangement.bpm}
             onNoteOn={noteOn}
             onNoteOff={noteOff}
             onPanic={() => {
@@ -621,6 +697,7 @@ export default function App() {
               onStop={() => void toggleTransport()}
               onToggleDrum={toggleDrum}
               onToggleNote={toggleNote}
+              onAdjustNote={adjustNote}
               bpm={arrangement.bpm}
               onBpmChange={(value) => setArrangement((previous) => ({ ...previous, bpm: value }))}
               swing={arrangement.swing}

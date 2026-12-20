@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSafeStore } from '../lib/persistence';
+import { createMigratingStore, createSafeStore } from '../lib/persistence';
 
 describe('self-healing safe store', () => {
   it('round-trips versioned data', () => {
@@ -40,5 +40,35 @@ describe('self-healing safe store', () => {
     store.write('value');
     store.clear();
     expect(store.read()).toBe('fallback');
+  });
+
+  it('runs a deterministic v1 → v2 → v3 migration chain', () => {
+    window.localStorage.setItem(
+      'test.migrate',
+      JSON.stringify({ schemaVersion: 1, savedAt: 'x', data: { tuningMode: 'just', volume: 5 } }),
+    );
+    const store = createMigratingStore(
+      'test.migrate',
+      { tuning: '12-TET', saHz: 261.63, volume: 100 },
+      3,
+      {
+        1: (data) => {
+          const value = data as { tuningMode?: string; volume?: number };
+          return { tuning: value.tuningMode, volume: (value.volume ?? 0) * 20 };
+        },
+        2: (data) => ({ ...(data as object), saHz: 261.63 }),
+      },
+    );
+    expect(store.read()).toMatchObject({ tuning: 'just', volume: 100, saHz: 261.63 });
+  });
+
+  it('backs up data and falls back when a migration is missing', () => {
+    window.localStorage.setItem(
+      'test.migrate-missing',
+      JSON.stringify({ schemaVersion: 1, savedAt: 'x', data: { a: 1 } }),
+    );
+    const store = createMigratingStore('test.migrate-missing', { a: 0, b: 2 }, 3, {});
+    expect(store.read()).toEqual({ a: 0, b: 2 });
+    expect(window.localStorage.getItem('test.migrate-missing.backup.v1')).toContain('"a":1');
   });
 });

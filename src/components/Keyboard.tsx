@@ -38,15 +38,25 @@ function noteLabel(midi: number): string {
   return `${NOTE_LABELS[midi % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
+function centsLabel(value: number): string {
+  return `${value > 0 ? '+' : ''}${value.toFixed(0)}¢`;
+}
+
 export function Keyboard({
   activeNotes,
   chordTones,
+  swaraLabels,
+  centsDeviations,
+  showSwara,
   onNoteOn,
   onNoteOff,
   enabled = true,
 }: {
   activeNotes: Set<number>;
   chordTones?: Set<number>;
+  swaraLabels?: Map<number, string>;
+  centsDeviations?: Map<number, number>;
+  showSwara?: boolean;
   onNoteOn: (midi: number) => void;
   onNoteOff: (midi: number) => void;
   enabled?: boolean;
@@ -132,7 +142,11 @@ export function Keyboard({
             onPointerCancel={() => onNoteOff(midi)}
           >
             <span className="key-note">{noteLabel(midi)}</span>
+            {showSwara ? <span className="key-swara">{swaraLabels?.get(midi)}</span> : null}
             <span className="key-shortcut">{keyLabelFor(midi)}</span>
+            {chordTones?.has(midi) && Math.abs(centsDeviations?.get(midi) ?? 0) >= 1 ? (
+              <span className="key-cents">{centsLabel(centsDeviations?.get(midi) ?? 0)}</span>
+            ) : null}
           </button>
         ))}
         {blacks.map(({ midi, left }) => (
@@ -152,7 +166,11 @@ export function Keyboard({
             onPointerCancel={() => onNoteOff(midi)}
           >
             <span className="key-note">{NOTE_LABELS[midi % 12]}</span>
+            {showSwara ? <span className="key-swara">{swaraLabels?.get(midi)}</span> : null}
             <span className="key-shortcut">{keyLabelFor(midi)}</span>
+            {chordTones?.has(midi) && Math.abs(centsDeviations?.get(midi) ?? 0) >= 1 ? (
+              <span className="key-cents">{centsLabel(centsDeviations?.get(midi) ?? 0)}</span>
+            ) : null}
           </button>
         ))}
       </div>

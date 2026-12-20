@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { averageSpectrum, detectBpm, detectKey } from '../lib/analysis';
+import {
+  averageSpectrum,
+  circularMeanCents,
+  detectBpm,
+  detectKey,
+  estimateTuningCents,
+} from '../lib/analysis';
 
 const SR = 44100;
 
@@ -54,6 +60,16 @@ describe('audio file analysis', () => {
     );
     expect(bpm).toBeGreaterThan(0);
     expect(error).toBeLessThan(4);
+  });
+
+  it('averages cent deviations on a circle', () => {
+    expect(circularMeanCents([10, -10])).toBeCloseTo(0, 6);
+    expect(Math.abs(circularMeanCents([49, -49]))).toBeGreaterThan(45);
+  });
+
+  it('estimates near-zero tuning offset for a 12-TET chord', () => {
+    const offset = estimateTuningCents(tones([261.63, 329.63, 392]), SR);
+    expect(Math.abs(offset)).toBeLessThan(20);
   });
 
   it('returns a normalized log spectrum', () => {

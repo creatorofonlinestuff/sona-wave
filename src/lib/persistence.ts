@@ -81,3 +81,62 @@ export function createSafeStore<T>(key: string, fallback: T, schemaVersion = 1):
 
   return { read, write, clear, key };
 }
+
+export type Migration = (data: unknown) => unknown;
+
+export function createMigratingStore<T>(
+  key: string,
+  fallback: T,
+  currentVersion: number,
+  migrations: Record<number, Migration>,
+): SafeStore<T> {
+  const base = createSafeStore<T>(key, fallback, currentVersion);
+
+  const read = (): T => {
+    const storage = getStorage();
+    if (!storage) return fallback;
+    try {
+      const raw = storage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as { schemaVersion?: unknown; data?: unknown } | null;
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.schemaVersion !== 'number') {
+        storage.removeItem(key);
+        return fallback;
+      }
+
+      let version = parsed.schemaVersion;
+      let data = parsed.data;
+
+      if (version > currentVersion) {
+        storage.setItem(`${key}.backup.v${version}`, raw);
+        storage.removeItem(key);
+        return fallback;
+      }
+
+      while (version < currentVersion) {
+        const migrate = migrations[version];
+        if (!migrate) {
+          storage.setItem(`${key}.backup.v${version}`, raw);
+          storage.removeItem(key);
+          return fallback;
+        }
+        data = migrate(data);
+        version += 1;
+      }
+
+      if (isPlainObject(fallback) && isPlainObject(data)) {
+        return { ...fallback, ...data } as T;
+      }
+      return (data as T) ?? fallback;
+    } catch {
+      try {
+        storage.removeItem(key);
+      } catch {
+        /* ignore */
+      }
+      return fallback;
+    }
+  };
+
+  return { ...base, read };
+}
