@@ -291,7 +291,9 @@ function buildHarmony(
     const pushed = localPush(graph, anchor, { alpha: 0.15, epsilon: 1e-4, maxIterations: 400 });
     iterations += pushed.iterations;
     residual = pushed.r.reduce((sum, value) => sum + Math.abs(value), 0);
-    let best = anchor;
+    // Never walk straight back to the chord we just played: zero its mass.
+    pushed.p[anchor] = 0;
+    let best = -1;
     let bestScore = -Infinity;
     for (let degree = 0; degree < degreeCount; degree++) {
       const chord = buildChord(scale, degree, rootMidi, 4);
@@ -300,12 +302,13 @@ function buildHarmony(
       const cadence =
         position === 3 ? (degree === 0 ? 1.9 : degree === Math.min(4, degreeCount - 1) ? 1.35 : 0.4) : 1;
       const jitter = 0.96 + rng() * 0.08;
-      const score = ((pushed.p[degree] + 1e-4) * cadence * jitter) / (1 + 0.9 * repeat) / (1 + roughness * 1.5);
+      const score = ((pushed.p[degree] + 1e-4) * cadence * jitter) / (1 + 2.2 * repeat) / (1 + roughness * 1.5);
       if (score > bestScore) {
         bestScore = score;
         best = degree;
       }
     }
+    if (best < 0) best = (anchor + 1) % degreeCount;
     degrees.push(best);
     repeats.set(best, (repeats.get(best) ?? 0) + 1);
     anchor = best;

@@ -191,7 +191,7 @@ the 95th minus 10th percentile.
 
 ```
 npx tsc --noEmit
-npx vitest run --reporter=dot --silent   # 385 tests across 48 files
+npx vitest run --reporter=dot --silent   # 386 tests across 48 files
 npm run build
 ```
 

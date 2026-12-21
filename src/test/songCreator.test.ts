@@ -52,6 +52,12 @@ describe('mathematical song creator', () => {
     for (const chord of song.progression) expect(chord.notes.length).toBe(4);
   });
 
+  it('keeps the harmonic loop varied instead of repeating one chord', () => {
+    const names = song.progression.map((chord) => chord.name);
+    expect(new Set(names).size).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < names.length; i++) expect(names[i]).not.toBe(names[i - 1]);
+  });
+
   it('keeps every generated note inside the song grid and a musical register', () => {
     const limit = song.steps;
     for (const note of [...song.tracks.melody, ...song.tracks.bass, ...song.tracks.chords]) {
