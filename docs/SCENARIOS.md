@@ -122,6 +122,49 @@ The brief maps one-to-one onto `SongCreatorOptions` through
 `briefToCreatorOptions(brief, seed)`, so the Scenario Studio can render a WAV
 sketch with the same engine as the Song Creator.
 
+## 4.1 Harmonic plan: Tonnetz, voice leading and variable-order Markov
+
+Every brief carries a `harmonicPlan`: a short chord path that leaves the
+surface-mood triad and resolves onto the subtext triad. The surface mood picks
+a major triad (warm F, sunny D, romantic Bb, playful G, anthemic C, gentle Eb,
+groovy A) and the hidden theme picks the shadow (addiction Am, loss Abm,
+violence Dm, surveillance Bm, grief Fm, abuse C#m, irony Bb, social commentary
+C).
+
+The path is a walk on the Neo-Riemannian Tonnetz. Each step applies one of
+
+```
+P: parallel       C  → Cm
+L: leading-tone   C  → Em
+R: relative       C  → Am
+```
+
+and the harmonic cost of a step is the exact minimum voice-leading distance
+
+```
+d_VL(p, q) = min_pi sum_k min(|p_k - q_pi(k)|, 12 - |p_k - q_pi(k)|)
+```
+
+solved as an assignment (bitmask DP) rather than a sorted pairing. The planner
+enumerates bounded P/L/R walks of the requested length, prunes with the
+remaining Tonnetz distance, and scores each complete walk:
+
+```
+score = sum_k d_VL(c_{k-1}, c_k) - 1.4 * sum_k log P(c_k | c_<k)
+```
+
+`P` is a variable-order Markov model interpolating orders 1 and 2 with
+Jelinek-Mercer weights. Its corpus is the case-study table itself: each study
+contributes surface triad → subtext triad → the next study's surface triad.
+The Tonnetz is bipartite by triad quality, so a requested length with the wrong
+parity has no walk; the planner then returns the shortest real path to the
+target instead of padding with a cadence that misses it. Ties are broken by a
+`mulberry32` stream seeded from the two triads, the length and the user seed,
+so the plan is deterministic.
+
+The Scenario Studio prints the path as badges (`P → Cm · VL 1`), which makes
+the surface-to-subtext move visible and directly playable.
+
 ## 5. Optional AI integration
 
 The deterministic scene is always available. An AI provider can enrich it:
@@ -180,6 +223,8 @@ holds the secret server-side. The panel also accepts an injected
 
 - unique case ids and bounded annotations;
 - the restaurant/harpsichord prompt selects Golden Brown and an intimate room;
+- the harmonic plan starts on the surface triad, ends on the subtext triad,
+  uses only P/L/R steps with `d_VL <= 2`, and is deterministic for a prompt;
 - wedding and graduation prompts select the expected references;
 - analysis is deterministic for a prompt + seed and always yields a valid
   brief and creator options;

@@ -1,3 +1,5 @@
+import { SchedulingGuard, type GuardMetrics } from './workletGuard';
+
 export interface LookaheadState {
   step: number;
   nextTime: number;
@@ -32,6 +34,7 @@ export function collectDueSteps(
 export class LookaheadScheduler {
   private timer: number | null = null;
   private state: LookaheadState = { step: 0, nextTime: 0 };
+  private readonly guard = new SchedulingGuard();
 
   constructor(
     private readonly getTime: () => number,
@@ -60,6 +63,11 @@ export class LookaheadScheduler {
     return this.timer !== null;
   }
 
+  /** Latency health of the scheduled steps, for the Studio HUD. */
+  getGuardMetrics(): GuardMetrics {
+    return this.guard.metrics();
+  }
+
   private tick(): void {
     const now = this.getTime();
     if (this.state.nextTime < now) this.state.nextTime = now;
@@ -71,6 +79,9 @@ export class LookaheadScheduler {
       this.totalSteps,
     );
     this.state = result.state;
-    for (const due of result.steps) this.onStep(due.step, due.time);
+    for (const due of result.steps) {
+      this.guard.record(due.time, now, { blockDuration: this.lookahead });
+      this.onStep(due.step, due.time);
+    }
   }
 }

@@ -86,6 +86,21 @@ describe('scenario analysis', () => {
     expect(analysis.aiPrompt).toContain('cinematic scene');
   });
 
+  it('plans a smooth Tonnetz path from the surface mood to the subtext', () => {
+    const analysis = analyzeScenario('A family restaurant dinner with a classy harpsichord waltz');
+    const plan = analysis.brief.harmonicPlan;
+    expect(plan.length).toBe(4);
+    expect(plan[0].operation).toBe('start');
+    expect(plan[0].name).toBe('F');
+    expect(plan[plan.length - 1].name).toBe('Am');
+    for (let index = 1; index < plan.length; index++) {
+      expect(['P', 'L', 'R']).toContain(plan[index].operation);
+      expect(plan[index].voiceLeading).toBeLessThanOrEqual(2);
+    }
+    const again = analyzeScenario('A family restaurant dinner with a classy harpsichord waltz');
+    expect(again.brief.harmonicPlan.map((step) => step.name)).toEqual(plan.map((step) => step.name));
+  });
+
   it('degrades gracefully on an empty prompt', () => {
     const analysis = analyzeScenario('');
     expect(analysis.elements.bpm).toBeGreaterThanOrEqual(52);

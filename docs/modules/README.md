@@ -1,6 +1,6 @@
 # SonaWave DSP Module Blueprints
 
-Five self-contained, code-complete references for the browser-native DSP and
+Six self-contained, code-complete references for the browser-native DSP and
 streaming engine. Each document follows the same structure: the audio or
 bandwidth problem, the signal flow, the public TypeScript surface with governing
 equations, the production implementation, and the failure modes / `jsdom`
@@ -13,6 +13,7 @@ guards / Vitest invariants that keep it honest.
 | 03 | [Spectral PPR radio and pitch/key](./03-spectral-ppr-radio-and-pitch-key.md) | `src/lib/spectralRadio.ts`, `src/lib/audio/spectralRadio.ts`, `src/lib/dsp/chordTracker.ts`, `src/lib/dsp/pitchKeyDetector.ts`, `src/lib/audio/beatCrossfader.ts` | Andersen-Chung-Lang local push (α 0.15, ε 1e-4), CSR Camelot graph, pYIN f0, Krumhansl-Schmuckler key, beat-sync crossfade |
 | 04 | [LUFS, mastering, spatial and waveforms](./04-lufs-loudness-and-elias-waveforms.md) | `src/lib/lufs.ts`, `src/lib/dsp/masteringChain.ts`, `src/lib/dsp/spatialStage.ts`, `src/lib/dsp/eliasWaveform.ts` | ITU-R BS.1770 K-weighting, true-peak limiting, 6-band RBJ EQ, HRTF/Schroeder stage, Elias-Fano waveforms |
 | 05 | [Constellation fingerprint and scope UI](./05-constellation-fingerprint-and-scope-ui.md) | `src/lib/dsp/audioFingerprint.ts`, `src/lib/sync/listenAlong.ts`, `src/components/RealtimeLabPanel.tsx` | 32-bit combinatorial hashing, time-offset histogram coherence, Delta-CRDT clock sync, 60 fps canvas CQ-mel + Lissajous scope |
+| 06 | [Adaptive accompaniment, equal-loudness and guard](./06-adaptive-accompaniment-and-equal-loudness.md) | `src/lib/accompaniment.ts`, `src/lib/dsp/equalLoudness.ts`, `src/lib/audio/workletGuard.ts`, `src/lib/audio/scheduler.ts` | Tonnetz P/L/R navigation, exact assignment `d_VL`, interpolated variable-order Markov, ISO 226:2023 contours, gain-tracking shelves, deadline jitter guard, AudioWorklet bridge |
 
 ## Dependency direction
 
@@ -30,9 +31,17 @@ lufs.ts ◄── masteringChain.ts
 random.ts ◄── spatialStage.ts
 ```
 
-Every arrow points one way. There are no cycles: `lufs.ts` and `fft.ts` are
-leaves, `masteringChain.ts` and `listenAlong.ts` are facades over them, and the
-UI imports the facades only.
+The accompaniment and listening room extend the graph without cycles:
+
+```
+harmony.ts ──► accompaniment.ts ──► scenarioEngine.ts ──► ScenarioStudioPanel.tsx
+random.ts  ──► equalLoudness.ts ──► masteringChain.ts ──► PsychoacousticPanel.tsx
+workletGuard.ts ──► scheduler.ts
+```
+
+Every arrow points one way. There are no cycles: `lufs.ts`, `fft.ts`,
+`random.ts` and `harmony.ts` are leaves, `masteringChain.ts` and
+`listenAlong.ts` are facades over them, and the UI imports the facades only.
 
 ## Shared conventions
 
@@ -50,7 +59,7 @@ UI imports the facades only.
 
 ```bash
 npx tsc --noEmit
-npx vitest run --reporter=dot --silent   # 347 tests across 45 files
+npx vitest run --reporter=dot --silent   # 436 tests across 52 files
 npm run build
 ```
 

@@ -40,6 +40,8 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Model | Equation / rule | Source |
 | --- | --- | --- |
 | Neo-Riemannian P/L/R | on `(0,4,7)`/`(0,3,7)`: flip third (P), move root by 1 (L), move fifth by 2 (R) | `src/lib/harmony.ts` |
+| Octave-folded voice-leading distance | `d_VL = min_pi sum_k min(\|p_k-q_pi(k)\|, 12-\|p_k-q_pi(k)\|)`; exact injection assignment by bitmask DP | `src/lib/accompaniment.ts` |
+| Tonnetz path and planner | BFS over the 24 major/minor triads through P/L/R involutions; walks scored by `sum d_VL - w sum log P` | `src/lib/accompaniment.ts` |
 | Minimal voicing | `score = L1 + 0.15√L2 + 0.1·|center(target) − center(previous)|` | `src/lib/harmony.ts` |
 | Plomp-Levelt roughness | `d(x) = e^{−3.5x} − e^{−5.75x}`, `x = |f1−f2|/CB(min f)`; chord sum over partial pairs `/(p·q)` | `src/lib/harmony.ts` |
 | Critical bandwidth | `CB(f) = 25 + 75(1 + 1.4(f/1000)²)^{0.69}` | `src/lib/harmony.ts` |
@@ -54,6 +56,7 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Logistic map | `x_{n+1} = r·x_n(1−x_n)`, `r = 3.2 + 0.8·chaos` | `src/lib/mathMusic.ts` |
 | L-system | `M → MLM`, `L → RM`, bounded expansion | `src/lib/mathMusic.ts` |
 | Golden canon | `onset_i = floor(16·frac(i·φ))`, Fibonacci pitch degrees | `src/lib/mathMusic.ts` |
+| Variable-order Markov | `P_d = L_d P_d + (1-L_d) P_{d-1}`, `L_d = n_d/(n_d + smoothing)`; unigram base | `src/lib/accompaniment.ts` |
 | Personalised PageRank | push residual while `|r_u|/d_u > ε`: `p_u += (1−α)r_u`, `r_v += α r_u A_uv/d_u`; `α = 0.15`, `ε = 1e-4` | `src/lib/spectralRadio.ts` |
 | Camelot harmonic weight | same key 1.0, ±1 wheel 0.82, ±2 0.42, relative 0.76, mode change 0.5 | `src/lib/audio/spectralRadio.ts` |
 | Tempo weight | `1/(1 + 3·|log2(ratio) folded|)` | `src/lib/audio/spectralRadio.ts` |
@@ -97,6 +100,10 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | RBJ biquads | peaking/shelf/pass forms normalised by `a0` | `src/lib/dsp/masteringChain.ts` |
 | Analytic EQ response | `|H(e^{jω})| = |b0 + b1e^{−jω} + b2e^{−2jω}| / |1 + a1e^{−jω} + a2e^{−2jω}|` | `src/lib/dsp/masteringChain.ts` |
 | 4× true-peak limiter | polyphase interpolation → 4× gain computer → FIR decimation → verified trim | `src/lib/dsp/masteringChain.ts` |
+
+| ISO 226:2023 equal-loudness | `L_f = (10/a_f) lg{(p0^2)^(a_r-a_f)[10^(a_r L_N/10)-10^(a_r T_r/10)] + 10^(a_f(T_f+L_U)/10)} - L_U`; `a_r = 0.30`, `T_r = 2.4`, `p0^2 = 4e-10` | `src/lib/dsp/equalLoudness.ts` |
+| Equal-loudness compensation | `G(f) = [L_f(playback)-L_f(reference)] - (playback-reference)`; collapsed to a 105 Hz low shelf and a 3.2 kHz presence bell | `src/lib/dsp/equalLoudness.ts` |
+| Listening scenario calibration | headphones `(-2.5, -1)` dB, living room `(-1, +1)`, car `(+3, +1.5)`, studio `(0, 0)` around the ISO contour | `src/lib/dsp/equalLoudness.ts` |
 
 ## 7. Spatial audio
 
@@ -150,6 +157,9 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Look-ahead transport | schedule while `nextTime < now + lookahead`; swing alternates `Δt(1±swing)` | `src/lib/audio/scheduler.ts` |
 | OKLCH palette | OKLab → LMS → linear sRGB → gamma; WCAG contrast-clamped | `src/lib/palette.ts` |
 
+| Deadline guard | `lateness = actual - expected`; underrun when `lateness > block`; `lookahead = clamp(ceil(p95 + 2 sigma + block), 20, 500)` ms | `src/lib/audio/workletGuard.ts` |
+| AudioWorklet bridge | pass-through `AudioWorkletProcessor` loaded from a Blob URL; optional, returns `null` without worklet support | `src/lib/audio/workletGuard.ts` |
+
 ## 11. Music Check and diagnostics
 
 | Model | Rule | Source |
@@ -170,23 +180,27 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Element inference | `bpm = feelBpm + (energy−0.5)·24 + bias`, `density = 0.35 + 0.4·energy + 0.12·darkness + bias` | `src/lib/scenarioEngine.ts` |
 | AI scene provider | `ScenarioAiProvider.imagine` over an OpenAI-compatible endpoint, `null` on any failure | `src/lib/scenarioEngine.ts` |
 
-Full specification: [`SCENARIOS.md`](./SCENARIOS.md).
+| Harmonic plan | surface-mood triad to subtext triad by a scored Tonnetz walk over the case-study Markov corpus; consecutive `d_VL <= 2` | `src/lib/scenarioEngine.ts`, `src/lib/accompaniment.ts` |
+
+Full specification: [`SCENARIOS.md`](./SCENARIOS.md). The accompaniment,
+equal-loudness and scheduling models are blueprinted in
+[`modules/06-adaptive-accompaniment-and-equal-loudness.md`](./modules/06-adaptive-accompaniment-and-equal-loudness.md).
 
 ## 13. Model → creator stage map
 
 | Creator stage | Models |
 | --- | --- |
 | Prompt → key/tempo | producer presets, scale/thaat mapping, seeded determinism |
-| Harmony | PPR, Camelot weight, Plomp-Levelt roughness, voice leading, neo-Riemannian tension |
+| Harmony | PPR, Camelot weight, Plomp-Levelt roughness, voice leading, neo-Riemannian tension, Tonnetz P/L/R planning, exact `d_VL` assignment, variable-order Markov accompaniment |
 | Melody and rhythm | Markov walk, Euclidean rhythm, logistic map, golden canon, L-system |
 | Timbre | 22-Shruti tuning, additive partials, Karplus-Strong, identity phase-locked vocoder |
 | Space | ITD/ILD head model, 3rd-order spherical harmonics, max-rE decoding, partitioned-FFT HRTF convolution, Schroeder-Moorer reverb, mid/side width, HRTF panner |
 | Mix | CQT, KL-NMF, soft stem masks, LUFS makeup |
-| Master | RBJ EQ, 4× oversampled true-peak limiter, BS.1770 meter, EBU R128 short-term, EBU Tech 3342 LRA |
+| Master | RBJ EQ, 4× oversampled true-peak limiter, BS.1770 meter, EBU R128 short-term, EBU Tech 3342 LRA, ISO 226:2023 equal-loudness shelves, deadline guard |
 | Identity | Elias-Fano waveform, constellation fingerprint, TOHC matching |
 | Collaboration | Delta-CRDT room, NTP clock, PI drift controller |
 | Delivery | Kalman-Bucy ABR, Lyapunov DPP jitter buffer, HTTP Range cache, HLL/CMS telemetry |
-| Scenario → sketch | case-study cosine + online margin model, element inference, AI scene provider, brief → Song Creator |
+| Scenario → sketch | case-study cosine + online margin model, element inference, AI scene provider, Tonnetz harmonic plan, brief → Song Creator |
 
 ## 14. Determinism contract
 

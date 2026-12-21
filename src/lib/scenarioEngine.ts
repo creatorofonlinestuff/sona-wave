@@ -16,6 +16,13 @@
 import { clamp, hashString, mulberry32 } from './random';
 import type { RoomPresetId } from './dsp/spatialStage';
 import type { CreatorMood, SongCreatorOptions } from './songCreator';
+import {
+  VariableOrderMarkov,
+  generateTonnetzProgression,
+  pitchClassKey,
+  triadPcs,
+  type HarmonicStep,
+} from './accompaniment';
 
 export type SurfaceMood =
   | 'warm'
@@ -297,6 +304,55 @@ export const CASE_STUDIES: CaseStudy[] = [
   },
 ];
 
+/** Surface-mood triads: the pleasant major key the listener first hears. */
+const SURFACE_TRIADS: Record<SurfaceMood, number> = {
+  warm: 5,
+  sunny: 2,
+  romantic: 10,
+  playful: 7,
+  anthemic: 0,
+  gentle: 3,
+  groovy: 9,
+};
+
+/** Hidden-theme triads: the chromatic shadow the subtext resolves toward. */
+const THEME_TRIADS: Record<HiddenTheme, { root: number; quality: 'major' | 'minor' }> = {
+  addiction: { root: 9, quality: 'minor' },
+  loss: { root: 8, quality: 'minor' },
+  violence: { root: 2, quality: 'minor' },
+  surveillance: { root: 11, quality: 'minor' },
+  grief: { root: 5, quality: 'minor' },
+  abuse: { root: 1, quality: 'minor' },
+  irony: { root: 10, quality: 'major' },
+  'social-commentary': { root: 0, quality: 'major' },
+};
+
+function surfaceTriad(mood: SurfaceMood): number[] {
+  return triadPcs(SURFACE_TRIADS[mood] ?? 0, 'major');
+}
+
+function themeTriad(theme: HiddenTheme): number[] {
+  const entry = THEME_TRIADS[theme] ?? { root: 0, quality: 'minor' as const };
+  return triadPcs(entry.root, entry.quality);
+}
+
+/**
+ * Transition corpus for the harmonic planner: every case study contributes
+ * its surface triad followed by its subtext triad, so the variable-order model
+ * learns which shadow chords tend to follow which pleasant ones.
+ */
+const SCENARIO_MARKOV = (() => {
+  const model = new VariableOrderMarkov(2, 0.6);
+  for (const study of CASE_STUDIES) {
+    model.observe([
+      pitchClassKey(surfaceTriad(study.surfaceMood)),
+      pitchClassKey(themeTriad(study.hiddenTheme)),
+      pitchClassKey(surfaceTriad(CASE_STUDIES[(CASE_STUDIES.indexOf(study) + 1) % CASE_STUDIES.length].surfaceMood)),
+    ]);
+  }
+  return model;
+})();
+
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'about', 'over', 'under',
   'song', 'songs', 'music', 'musical', 'sound', 'sounds', 'like', 'really', 'very',
@@ -565,6 +621,8 @@ export interface MusicalBrief {
   tuning: '12-TET' | 'just';
   instruments: string[];
   energyCurve: number[];
+  /** Tonnetz path from the surface-mood triad to the hidden-theme triad. */
+  harmonicPlan: HarmonicStep[];
   rationale: string;
 }
 
@@ -634,6 +692,14 @@ export function analyzeScenario(prompt: string, options: AnalyzeOptions = {}): S
   const energyCurve = Array.from({ length: 4 }, (_, index) =>
     clamp(energy * (0.65 + index * 0.12) + (index === 1 ? 0.08 : 0), 0.1, 1),
   );
+  const harmonicPlan = generateTonnetzProgression({
+    start: surfaceTriad(study.surfaceMood),
+    target: themeTriad(study.hiddenTheme),
+    length: bars >= 6 ? 5 : 4,
+    seed: options.seed ?? 1,
+    model: SCENARIO_MARKOV,
+    markovWeight: 1.4,
+  });
   const brief: MusicalBrief = {
     title: `${study.song.split(' ')[0]} ${study.hiddenTheme} study`,
     scaleId: mapped.scaleId,
@@ -646,6 +712,7 @@ export function analyzeScenario(prompt: string, options: AnalyzeOptions = {}): S
     tuning: 'just',
     instruments,
     energyCurve,
+    harmonicPlan,
     rationale: `${study.surfaceMood} surface (${study.rhythmFeel}) over ${study.hiddenTheme} subtext; ${Math.round(energy * 100)}% energy, ${Math.round(darkness * 100)}% shadow.`,
   };
   return {

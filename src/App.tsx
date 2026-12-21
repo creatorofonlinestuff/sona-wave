@@ -85,6 +85,7 @@ import { GuitarPanel } from './components/GuitarPanel';
 import { HarmonyPanel } from './components/HarmonyPanel';
 import { JugalbandiPanel } from './components/JugalbandiPanel';
 import { MasteringPanel } from './components/MasteringPanel';
+import { PsychoacousticPanel } from './components/PsychoacousticPanel';
 import { MathLab } from './components/MathLab';
 import { MicPanel } from './components/MicPanel';
 import { MusicCheckPanel } from './components/MusicCheckPanel';
@@ -1624,6 +1625,8 @@ export default function App() {
               roughFreqs={roughFreqs}
             />
           ) : null}
+
+          {mode === 'mastering' ? <PsychoacousticPanel className="span-12" /> : null}
 
           {mode === 'mastering' ? (
             <DJMixerPanel

@@ -233,6 +233,18 @@ export function ScenarioStudioPanel({
                   <Badge variant="outline">density {Math.round(analysis.brief.density * 100)}%</Badge>
                   <Badge variant="outline">{analysis.brief.room}</Badge>
                 </div>
+                <div className="badge-row" aria-label="Tonnetz harmonic plan">
+                  {analysis.brief.harmonicPlan.map((step, index) => (
+                    <Badge
+                      key={`${step.name}-${index}`}
+                      variant={index === 0 ? 'accent' : index === analysis.brief.harmonicPlan.length - 1 ? 'warm' : 'outline'}
+                    >
+                      {index > 0 ? `${step.operation} → ` : ''}
+                      {step.name}
+                      {index > 0 ? ` · VL ${step.voiceLeading}` : ''}
+                    </Badge>
+                  ))}
+                </div>
                 <svg className="lab-spark" viewBox="0 0 320 44" preserveAspectRatio="none" role="img" aria-label="Section energy curve">
                   <path d={energyPath(analysis.brief.energyCurve)} />
                 </svg>
