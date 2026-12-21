@@ -92,6 +92,7 @@ import { PaletteStudio } from './components/PaletteStudio';
 import { PercussionPanel } from './components/PercussionPanel';
 import { ProducerPanel } from './components/ProducerPanel';
 import { SongCreatorPanel } from './components/SongCreatorPanel';
+import { ScenarioStudioPanel } from './components/ScenarioStudioPanel';
 import { ProvenancePanel } from './components/ProvenancePanel';
 import { RealtimeLabPanel } from './components/RealtimeLabPanel';
 import { SequencerPanel } from './components/SequencerPanel';
@@ -1604,6 +1605,8 @@ export default function App() {
           ) : null}
 
           {mode === 'producer' ? <SongCreatorPanel className="span-12" /> : null}
+
+          {mode === 'producer' ? <ScenarioStudioPanel className="span-12" /> : null}
 
           {mode === 'mastering' ? (
             <MasteringPanel

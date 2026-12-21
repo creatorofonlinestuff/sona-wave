@@ -4989,3 +4989,14 @@ input[type='range']:active::-webkit-slider-thumb {
   min-width: 0;
   flex-wrap: wrap;
 }
+/* Scenario studio */
+.scenario-scene {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent-primary);
+  background: var(--bg-inset);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}

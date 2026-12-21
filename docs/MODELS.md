@@ -161,7 +161,18 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Phase correlation | Pearson r between left and right windows | `src/lib/musicCheck.ts` |
 | Crest factor | `truePeakDb − integratedLufs` | `src/lib/musicCheck.ts` |
 
-## 12. Model → creator stage map
+## 12. Scenario and case-study model
+
+| Model | Equation / rule | Source |
+| --- | --- | --- |
+| Case-study similarity | `cosine = overlap / sqrt(|tokens|·|doc|)`; `score = 2·cosine + 0.3·ΣW[theme][t] + 0.5·bias[theme]` | `src/lib/scenarioEngine.ts` |
+| Online margin update | accepted `W += 0.12`, `bias += 0.10`; rejected `W -= 0.12`, `bias -= 0.10`, runner-up `+0.06 / +0.05`; all clamped | `src/lib/scenarioEngine.ts` |
+| Element inference | `bpm = feelBpm + (energy−0.5)·24 + bias`, `density = 0.35 + 0.4·energy + 0.12·darkness + bias` | `src/lib/scenarioEngine.ts` |
+| AI scene provider | `ScenarioAiProvider.imagine` over an OpenAI-compatible endpoint, `null` on any failure | `src/lib/scenarioEngine.ts` |
+
+Full specification: [`SCENARIOS.md`](./SCENARIOS.md).
+
+## 13. Model → creator stage map
 
 | Creator stage | Models |
 | --- | --- |
@@ -175,8 +186,9 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Identity | Elias-Fano waveform, constellation fingerprint, TOHC matching |
 | Collaboration | Delta-CRDT room, NTP clock, PI drift controller |
 | Delivery | Kalman-Bucy ABR, Lyapunov DPP jitter buffer, HTTP Range cache, HLL/CMS telemetry |
+| Scenario → sketch | case-study cosine + online margin model, element inference, AI scene provider, brief → Song Creator |
 
-## 13. Determinism contract
+## 14. Determinism contract
 
 - All stochastic stages receive an explicit `mulberry32` stream derived from
   `hashString(prompt|seed|parameters)`.

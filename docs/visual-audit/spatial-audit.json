@@ -105,6 +105,21 @@
     "note": "composed WAV preview + analysis"
   },
   {
+    "label": "scenario-studio",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/scenario-studio-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "case-study analysis + imagined scene"
+  },
+  {
     "label": "lab-spatial-room",
     "viewport": {
       "width": 390,
@@ -208,5 +223,20 @@
     },
     "fits": true,
     "note": "composed WAV preview + analysis"
+  },
+  {
+    "label": "scenario-studio",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/scenario-studio-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "case-study analysis + imagined scene"
   }
 ]

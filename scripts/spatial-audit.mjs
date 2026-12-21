@@ -148,6 +148,14 @@ for (const viewport of viewports) {
     await page.locator('audio[aria-label="Composed song preview"]').waitFor({ timeout: 180000 });
     return 'composed WAV preview + analysis';
   });
+
+  await capture(viewport, 'scenario-studio', async (page) => {
+    await page.getByRole('radio', { name: 'Arrangement' }).click();
+    await page.getByRole('heading', { name: 'Scenario Studio' }).waitFor();
+    await page.getByRole('button', { name: 'Imagine scenario' }).click();
+    await page.locator('.scenario-scene').waitFor();
+    return 'case-study analysis + imagined scene';
+  });
 }
 
 await writeFile(`${output}/spatial-audit.json`, JSON.stringify(report, null, 2));
