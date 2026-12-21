@@ -154,6 +154,11 @@ describe('adaptive studio UI', () => {
     expect(screen.getByLabelText('Constant-Q mel spectrogram')).toBeInTheDocument();
     expect(screen.getByLabelText('Lissajous stereo phase goniometer')).toBeInTheDocument();
     expect(screen.getByText('Auto-crossfade')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Demo Groove' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Audio File/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Live Mic/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Live chord')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Beat-Sync Crossfade/ })).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Harmonic radio/i }));
     expect(screen.getByRole('button', { name: /Open radio drawer/i })).toBeInTheDocument();

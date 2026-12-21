@@ -11,6 +11,7 @@
 
 import { onsetEnvelope, tempoFromEnvelope } from '../dsp/pitchKeyDetector';
 import { phaseLockedTimeStretch } from '../dsp/phaseLockedVocoder';
+import { transitionWeight } from './spectralRadio';
 
 export interface BeatGridOptions {
   frameSize?: number;
@@ -226,6 +227,8 @@ export interface CrossfadePlan {
   alignment: BeatAlignment;
   stretchFactor: number;
   incomingStartSeconds: number;
+  /** Camelot + tempo compatibility in [0, 1]; 0 when no keys were supplied. */
+  harmonicScore: number;
   outgoing: BeatGrid;
   incoming: BeatGrid;
 }
@@ -236,6 +239,8 @@ export interface CrossfadeOptions extends BeatGridOptions {
   alignTempo?: boolean;
   outgoingGrid?: BeatGrid;
   incomingGrid?: BeatGrid;
+  outgoingCamelot?: string;
+  incomingCamelot?: string;
 }
 
 function nextDownbeat(offset: number, barSeconds: number, after: number): number {
@@ -261,6 +266,13 @@ export function planBeatCrossfade(
   const nominalStart = options.startSeconds ?? Math.max(0, outgoing.length / sampleRate - durationSeconds);
   const startSeconds = nextDownbeat(outgoingGrid.downbeatOffset, alignment.barSeconds, nominalStart);
   const stretchFactor = options.alignTempo === false ? 1 : alignment.stretchFactor;
+  const harmonicScore =
+    options.outgoingCamelot && options.incomingCamelot
+      ? transitionWeight(
+          { camelot: options.outgoingCamelot, bpm: outgoingGrid.bpm },
+          { camelot: options.incomingCamelot, bpm: incomingGrid.bpm },
+        ).combined
+      : 0;
   return {
     bpm,
     beats,
@@ -270,6 +282,7 @@ export function planBeatCrossfade(
     alignment,
     stretchFactor,
     incomingStartSeconds: incomingGrid.downbeatOffset,
+    harmonicScore,
     outgoing: outgoingGrid,
     incoming: incomingGrid,
   };

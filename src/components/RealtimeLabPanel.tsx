@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   Activity,
   AudioWaveform,
+  FileAudio,
   Gauge,
   Lock,
+  Mic,
   Radio,
   ScanLine,
   Scissors,
@@ -11,6 +13,7 @@ import {
   Timer,
   Unlock,
   Waves,
+  Zap,
 } from 'lucide-react';
 import {
   Badge,
@@ -37,15 +40,28 @@ import { computeLoudness, formatDb, formatLufs } from '../lib/lufs';
 import { compressionRatio, compressWaveform, seekWaveform, decompressEnvelope } from '../lib/dsp/eliasWaveform';
 import { simulateJitterBuffer } from '../lib/dsp/kalmanAbr';
 import { cqt, isolateStems, phaseVocoderPitchShift } from '../lib/dsp/cqtNmf';
-import { analyzePitchKey } from '../lib/dsp/pitchKeyDetector';
+import { analyzePitchKey, chromaVector } from '../lib/dsp/pitchKeyDetector';
 import { spectralPeakConcentration } from '../lib/dsp/phaseLockedVocoder';
+import {
+  ChordEstimate,
+  ChordTracker,
+  chromaFromSpectrum,
+  detectChord,
+} from '../lib/dsp/chordTracker';
 import { fft } from '../lib/dsp/fft';
 import {
   buildHarmonicRadioGraph,
   describeTransition,
   harmonicRadioQueue,
 } from '../lib/audio/spectralRadio';
-import { planBeatCrossfade } from '../lib/audio/beatCrossfader';
+import { planBeatCrossfade, renderBeatCrossfade } from '../lib/audio/beatCrossfader';
+import {
+  AudioInputSource,
+  LiveAnalysers,
+  LiveAudioInput,
+  LiveInputSnapshot,
+  buildDemoStereo,
+} from '../lib/audio/liveInput';
 import { estimateClockOffset } from '../lib/sync/deltaCrdt';
 import { StreamTelemetry } from '../lib/sync/sketches';
 import { mulberry32 } from '../lib/random';
@@ -53,11 +69,10 @@ import { mulberry32 } from '../lib/random';
 const DEMO_RATE = 22050;
 
 /** Deterministic synth-groove used by the lab when no audio is playing. */
-function demoGroove(seconds: number, sampleRate: number): Float32Array {
+function demoGroove(seconds: number, sampleRate: number, bpm = 96, seed = 7): Float32Array {
   const length = Math.floor(seconds * sampleRate);
   const out = new Float32Array(length);
-  const random = mulberry32(7);
-  const bpm = 96;
+  const random = mulberry32(seed);
   const beat = 60 / bpm;
   for (let i = 0; i < length; i++) {
     const t = i / sampleRate;
@@ -158,14 +173,18 @@ interface SpectrogramData {
 }
 
 /**
- * 60 fps canvas scope: a pre-rendered CQ-mel spectrogram image scrolled by a
- * playhead plus a Lissajous mid/side goniometer. The rAF loop only blits one
- * image and strokes ~640 points per frame; no per-frame allocation.
+ * 60 fps canvas scope driven by live AnalyserNodes when available and by the
+ * deterministic demo groove otherwise. The spectrogram is a rolling
+ * log-frequency image: one column is shifted in per frame from the analyser's
+ * dB spectrum (or the fallback CQT frame); the goniometer strokes a mid/side
+ * Lissajous from the split stereo time-domain buffers.
  */
 function ScopeVisualizer({
+  analysers,
   spectrogram,
   stereo,
 }: {
+  analysers: LiveAnalysers | null;
   spectrogram: SpectrogramData;
   stereo: { left: Float32Array; right: Float32Array };
 }) {
@@ -190,30 +209,72 @@ function ScopeVisualizer({
 
     let maximum = 0;
     for (const value of magnitudes) if (value > maximum) maximum = value;
+    const fallbackScale = Math.log1p(maximum * 12) || 1;
+
     const offscreen = document.createElement('canvas');
     offscreen.width = frames;
     offscreen.height = bins;
     const offscreenContext = offscreen.getContext('2d');
     if (!offscreenContext) return;
     const image = offscreenContext.createImageData(frames, bins);
-    const scale = Math.log1p(maximum * 12) || 1;
+    const paint = (column: number, bin: number, intensity: number) => {
+      const at = ((bins - 1 - bin) * frames + column) * 4;
+      const t = Math.max(0, Math.min(1, intensity));
+      image.data[at] = base[0] + (accent[0] - base[0]) * t;
+      image.data[at + 1] = base[1] + (accent[1] - base[1]) * t;
+      image.data[at + 2] = base[2] + (accent[2] - base[2]) * t;
+      image.data[at + 3] = 255;
+    };
     for (let frame = 0; frame < frames; frame++) {
       for (let bin = 0; bin < bins; bin++) {
-        const intensity = Math.log1p(magnitudes[frame * bins + bin] * 12) / scale;
-        const at = ((bins - 1 - bin) * frames + frame) * 4;
-        image.data[at] = base[0] + (accent[0] - base[0]) * intensity;
-        image.data[at + 1] = base[1] + (accent[1] - base[1]) * intensity;
-        image.data[at + 2] = base[2] + (accent[2] - base[2]) * intensity;
-        image.data[at + 3] = 255;
+        paint(frame, bin, Math.log1p(magnitudes[frame * bins + bin] * 12) / fallbackScale);
       }
     }
     offscreenContext.putImageData(image, 0, 0);
 
+    const frequencyBuffer = analysers ? new Float32Array(analysers.mono.frequencyBinCount) : null;
+    const leftBuffer = analysers ? new Float32Array(analysers.left.fftSize) : null;
+    const rightBuffer = analysers ? new Float32Array(analysers.right.fftSize) : null;
+    const sampleRate = analysers?.mono.context.sampleRate ?? DEMO_RATE;
+    const fftSize = analysers?.mono.fftSize ?? 2048;
+    const minFrequency = 55;
+    const maxFrequency = Math.min(5000, sampleRate / 2);
+    const binMap = new Float64Array(bins);
+    for (let bin = 0; bin < bins; bin++) {
+      const frequency =
+        minFrequency * Math.pow(maxFrequency / minFrequency, bin / Math.max(1, bins - 1));
+      binMap[bin] = frequency / (sampleRate / fftSize);
+    }
+
     let raf = 0;
-    let playhead = 0;
+    let frameIndex = 0;
     let offset = 0;
     const points = 640;
     const draw = () => {
+      // Scroll the spectrogram one column and append the newest frame.
+      for (let row = 0; row < bins; row++) {
+        const at = row * frames * 4;
+        image.data.copyWithin(at, at + 4, at + frames * 4);
+      }
+      const column = frames - 1;
+      if (analysers && frequencyBuffer) {
+        analysers.mono.getFloatFrequencyData(frequencyBuffer);
+        for (let bin = 0; bin < bins; bin++) {
+          const position = binMap[bin];
+          const index = Math.max(0, Math.min(frequencyBuffer.length - 2, Math.floor(position)));
+          const fraction = position - index;
+          const db = frequencyBuffer[index] * (1 - fraction) + frequencyBuffer[index + 1] * fraction;
+          const intensity = Number.isFinite(db) ? Math.max(0, Math.min(1, (db + 92) / 82)) : 0;
+          paint(column, bin, Math.pow(intensity, 1.25));
+        }
+      } else {
+        const sourceFrame = frameIndex % frames;
+        for (let bin = 0; bin < bins; bin++) {
+          paint(column, bin, Math.log1p(magnitudes[sourceFrame * bins + bin] * 12) / fallbackScale);
+        }
+      }
+      offscreenContext.putImageData(image, 0, 0);
+
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const spectrogramBox = spectrogramCanvas.getBoundingClientRect();
       const width = Math.max(1, Math.round(spectrogramBox.width * dpr));
@@ -223,10 +284,13 @@ function ScopeVisualizer({
       spectrogramContext.clearRect(0, 0, width, height);
       spectrogramContext.imageSmoothingEnabled = false;
       spectrogramContext.drawImage(offscreen, 0, 0, width, height);
-      playhead = (playhead + 0.0022) % 1;
-      spectrogramContext.fillStyle = `rgb(${cool[0]},${cool[1]},${cool[2]})`;
-      spectrogramContext.fillRect(playhead * width, 0, Math.max(1, 1.5 * dpr), height);
+      spectrogramContext.fillStyle = `rgba(${cool[0]},${cool[1]},${cool[2]},0.7)`;
+      spectrogramContext.fillRect(width - Math.max(1, dpr), 0, Math.max(1, dpr), height);
 
+      if (analysers && leftBuffer && rightBuffer) {
+        analysers.left.getFloatTimeDomainData(leftBuffer);
+        analysers.right.getFloatTimeDomainData(rightBuffer);
+      }
       const goniometerBox = goniometerCanvas.getBoundingClientRect();
       const gWidth = Math.max(1, Math.round(goniometerBox.width * dpr));
       const gHeight = Math.max(1, Math.round(goniometerBox.height * dpr));
@@ -242,13 +306,15 @@ function ScopeVisualizer({
       goniometerContext.lineTo(gWidth / 2, gHeight / 2 + 10 * dpr);
       goniometerContext.stroke();
 
+      const left = analysers ? leftBuffer : stereo.left;
+      const right = analysers ? rightBuffer : stereo.right;
       const radius = Math.min(gWidth, gHeight) / 2 - 8 * dpr;
-      const length = Math.min(stereo.left.length, stereo.right.length);
+      const length = left && right ? Math.min(left.length, right.length) : 0;
       goniometerContext.beginPath();
       for (let i = 0; i < points && length > 0; i++) {
-        const index = (offset + i) % length;
-        const mid = (stereo.left[index] + stereo.right[index]) / Math.SQRT2;
-        const side = (stereo.left[index] - stereo.right[index]) / Math.SQRT2;
+        const index = analysers ? Math.floor((i / points) * length) : (offset + i) % length;
+        const mid = (left![index] + right![index]) / Math.SQRT2;
+        const side = (left![index] - right![index]) / Math.SQRT2;
         const x = gWidth / 2 + side * radius;
         const y = gHeight / 2 - mid * radius;
         if (i === 0) goniometerContext.moveTo(x, y);
@@ -258,26 +324,29 @@ function ScopeVisualizer({
       goniometerContext.globalAlpha = 0.85;
       goniometerContext.stroke();
       goniometerContext.globalAlpha = 1;
-      offset = (offset + 4) % Math.max(1, length);
+      offset = (offset + 4) % Math.max(1, stereo.left.length);
+      frameIndex += 1;
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [spectrogram, stereo]);
+  }, [analysers, spectrogram, stereo]);
 
   return (
     <div className="lab-scope-grid">
       <figure className="lab-scope-figure">
         <figcaption>
           <span>Constant-Q mel spectrogram</span>
-          <Badge variant="cool">{spectrogram.bins} bands</Badge>
+          <Badge variant={analysers ? 'ok' : 'cool'}>
+            {analysers ? 'live analyser' : `${spectrogram.bins} bands · fallback`}
+          </Badge>
         </figcaption>
         <canvas ref={spectrogramRef} className="lab-scope-canvas" aria-label="Constant-Q mel spectrogram" />
       </figure>
       <figure className="lab-scope-figure">
         <figcaption>
           <span>Lissajous stereo goniometer</span>
-          <Badge variant="accent">mid / side</Badge>
+          <Badge variant="accent">{analysers ? 'splitter L/R' : 'mid / side'}</Badge>
         </figcaption>
         <canvas ref={goniometerRef} className="lab-scope-canvas" aria-label="Lissajous stereo phase goniometer" />
       </figure>
@@ -294,6 +363,23 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
   const [mutes, setMutes] = useState({ vocal: false, bass: false, percussion: false });
   const [phaseLock, setPhaseLock] = useState(true);
   const [xfadeBeats, setXfadeBeats] = useState(8);
+  const [inputSource, setInputSource] = useState<AudioInputSource>('demo');
+  const [inputLabel, setInputLabel] = useState('Demo groove');
+  const [inputStatus, setInputStatus] = useState('Deterministic demo fallback');
+  const [inputBusy, setInputBusy] = useState(false);
+  const [analysers, setAnalysers] = useState<LiveAnalysers | null>(null);
+  const [liveChord, setLiveChord] = useState<ChordEstimate | null>(null);
+  const [liveTempo, setLiveTempo] = useState<{ bpm: number; stability: number } | null>(null);
+  const [crossfadeBusy, setCrossfadeBusy] = useState(false);
+  const [crossfadeResult, setCrossfadeResult] = useState<{
+    bpm: number;
+    stretch: number;
+    phaseError: number;
+    harmonic: number;
+  } | null>(null);
+  const inputRef = useRef<LiveAudioInput | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const chordTrackerRef = useRef<ChordTracker | null>(null);
 
   const packed = useMemo(
     () =>
@@ -318,12 +404,8 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
   }, []);
 
   const scopeStereo = useMemo(() => {
-    const left = DEMO_SAMPLES.subarray(0, Math.min(DEMO_SAMPLES.length, 11025));
-    const right = new Float32Array(left.length);
-    for (let i = 0; i < left.length; i++) {
-      right[i] = (left[i] * 0.72 + left[Math.max(0, i - 37)] * 0.4) * 0.9;
-    }
-    return { left, right };
+    const groove = DEMO_SAMPLES.subarray(0, Math.min(DEMO_SAMPLES.length, 11025));
+    return buildDemoStereo(groove);
   }, []);
 
   const phaseShifted = useMemo(
@@ -341,6 +423,138 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
     () => planBeatCrossfade(DEMO_SAMPLES, DEMO_MIX, DEMO_RATE, { beats: xfadeBeats }),
     [xfadeBeats],
   );
+
+  const liveInput = useCallback(() => {
+    if (!inputRef.current) inputRef.current = new LiveAudioInput();
+    return inputRef.current;
+  }, []);
+
+  useEffect(
+    () => () => {
+      inputRef.current?.dispose();
+      inputRef.current = null;
+    },
+    [],
+  );
+
+  const applySnapshot = useCallback(
+    (snapshot: LiveInputSnapshot | null, source: AudioInputSource) => {
+      if (!snapshot) {
+        setAnalysers(null);
+        setInputStatus('Web Audio unavailable · demo fallback');
+        return;
+      }
+      setInputSource(source);
+      setInputLabel(snapshot.label);
+      setAnalysers(liveInput().getAnalysers());
+      setInputStatus(`Live · ${snapshot.label} @ ${Math.round(snapshot.sampleRate)} Hz`);
+      setLiveChord(null);
+      setLiveTempo(null);
+      chordTrackerRef.current?.reset();
+    },
+    [liveInput],
+  );
+
+  const startDemo = useCallback(async () => {
+    setInputBusy(true);
+    try {
+      applySnapshot(await liveInput().selectDemo(DEMO_SAMPLES, DEMO_RATE), 'demo');
+    } catch (error) {
+      setInputStatus(error instanceof Error ? error.message : 'Could not start demo audio');
+    } finally {
+      setInputBusy(false);
+    }
+  }, [applySnapshot, liveInput]);
+
+  const loadAudioFile = useCallback(
+    async (file: File) => {
+      setInputBusy(true);
+      try {
+        applySnapshot(await liveInput().loadFile(file), 'file');
+      } catch (error) {
+        setAnalysers(null);
+        setInputStatus(error instanceof Error ? error.message : 'Could not load audio');
+      } finally {
+        setInputBusy(false);
+      }
+    },
+    [applySnapshot, liveInput],
+  );
+
+  const startMicrophone = useCallback(async () => {
+    setInputBusy(true);
+    try {
+      const snapshot = await liveInput().enableMic();
+      applySnapshot(snapshot, 'mic');
+      if (!snapshot) setInputStatus('Microphone unavailable · demo fallback');
+    } catch {
+      setAnalysers(null);
+      setInputStatus('Microphone permission denied · demo fallback');
+    } finally {
+      setInputBusy(false);
+    }
+  }, [applySnapshot, liveInput]);
+
+  const handleDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const file = event.dataTransfer.files?.[0];
+      if (file) void loadAudioFile(file);
+    },
+    [loadAudioFile],
+  );
+
+  const demoChroma = useMemo(() => chromaVector(DEMO_SAMPLES, DEMO_RATE), []);
+  const fallbackChord = useMemo(() => detectChord(demoChroma), [demoChroma]);
+  const displayedChord = liveChord ?? fallbackChord;
+  const displayedTempo = liveTempo ?? { bpm: detection.tempo.bpm, stability: 0 };
+
+  useEffect(() => {
+    if (!analysers) return;
+    const id = window.setInterval(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      const spectrum = input.getFrequencyData();
+      if (!spectrum) return;
+      const tracker = (chordTrackerRef.current ??= new ChordTracker());
+      const tracked = tracker.push(
+        chromaFromSpectrum(spectrum, input.getSampleRate(), spectrum.length * 2),
+        performance.now() / 1000,
+        crossfadePlan.bpm,
+      );
+      setLiveChord(tracked.chord);
+      setLiveTempo({ bpm: tracked.bpm || crossfadePlan.bpm, stability: tracked.bpmStability });
+    }, 300);
+    return () => window.clearInterval(id);
+  }, [analysers, crossfadePlan.bpm]);
+
+  const triggerBeatSyncCrossfade = useCallback(async () => {
+    setCrossfadeBusy(true);
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    try {
+      const deckA = demoGroove(2, DEMO_RATE, 96, 7);
+      const deckB = demoGroove(2, DEMO_RATE, 102, 19);
+      const rendered = renderBeatCrossfade(deckA, deckB, DEMO_RATE, {
+        beats: 4,
+        outgoingCamelot: detection.key.camelot,
+        incomingCamelot: detection.key.camelot,
+      });
+      setCrossfadeResult({
+        bpm: rendered.plan.bpm,
+        stretch: rendered.plan.stretchFactor,
+        phaseError: rendered.plan.alignment.phaseErrorBeats,
+        harmonic: rendered.plan.harmonicScore,
+      });
+      const played = await liveInput().playBuffer(rendered.output, DEMO_RATE);
+      setInputStatus(
+        played ? 'Beat-sync crossfade playing' : 'Beat-sync crossfade rendered (audio unavailable)',
+      );
+    } catch (error) {
+      setInputStatus(error instanceof Error ? error.message : 'Crossfade failed');
+    } finally {
+      setCrossfadeBusy(false);
+    }
+  }, [detection.key.camelot, liveInput]);
 
   const stems = useMemo(
     () => isolateStems(DEMO_SAMPLES.subarray(0, 4096), DEMO_RATE, { maxBins: 36, iterations: 55 }),
@@ -496,7 +710,63 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
         </TabsContent>
 
         <TabsContent value="scope">
-          <div className="lab-scope">
+          <div
+            className="lab-scope"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={handleDrop}
+          >
+            <div className="lab-scope-controls">
+              <div className="btn-row" role="group" aria-label="Input source">
+                <Button
+                  size="sm"
+                  variant={inputSource === 'demo' ? 'default' : 'soft'}
+                  disabled={inputBusy}
+                  onClick={() => void startDemo()}
+                >
+                  Demo Groove
+                </Button>
+                <Button
+                  size="sm"
+                  variant={inputSource === 'file' ? 'default' : 'soft'}
+                  disabled={inputBusy}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <FileAudio size={11} /> Audio File
+                </Button>
+                <Button
+                  size="sm"
+                  variant={inputSource === 'mic' ? 'default' : 'soft'}
+                  disabled={inputBusy}
+                  onClick={() => void startMicrophone()}
+                >
+                  <Mic size={11} /> Live Mic
+                </Button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".mp3,.wav,.flac,.ogg,audio/*"
+                  aria-label="Load audio file"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void loadAudioFile(file);
+                    event.target.value = '';
+                  }}
+                />
+              </div>
+              <Badge variant={analysers ? 'ok' : 'outline'}>
+                {analysers ? 'Live analyser' : 'Demo fallback'}
+              </Badge>
+              <Badge variant="accent" aria-label="Live chord">
+                <Sparkles size={10} /> {displayedChord.name} ·{' '}
+                {Math.round(displayedChord.confidence * 100)}%
+              </Badge>
+              <Badge variant="cool">
+                <Gauge size={10} /> {Math.round(displayedTempo.bpm)} BPM ·{' '}
+                {Math.round(displayedTempo.stability * 100)}%
+              </Badge>
+            </div>
+
             <div className="lab-scope-controls">
               <div className="lab-scope-toggle">
                 <Switch
@@ -512,7 +782,7 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
                 </Badge>
               </div>
               <Badge variant="accent">
-                {detection.key.camelot} · {detection.key.mode} · {Math.round(detection.tempo.bpm)} BPM
+                {detection.key.camelot} · {detection.key.mode}
               </Badge>
               <div className="lab-scope-xfade">
                 <Slider
@@ -526,13 +796,26 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
                   valueLabel={`${xfadeBeats} beats · ${crossfadePlan.durationSeconds.toFixed(2)} s`}
                 />
               </div>
+              <Button
+                size="sm"
+                variant="soft"
+                disabled={crossfadeBusy}
+                onClick={() => void triggerBeatSyncCrossfade()}
+              >
+                <Zap size={11} /> {crossfadeBusy ? 'Crossfading…' : 'Beat-Sync Crossfade'}
+              </Button>
             </div>
-            <ScopeVisualizer spectrogram={scopeSpectrogram} stereo={scopeStereo} />
+
+            <ScopeVisualizer
+              analysers={analysers}
+              spectrogram={scopeSpectrogram}
+              stereo={scopeStereo}
+            />
             <p className="hint">
-              pYIN f0 · Krumhansl-Schmuckler key · beat grids {Math.round(crossfadePlan.outgoing.bpm)} →{' '}
-              {Math.round(crossfadePlan.incoming.bpm)} BPM · stretch ×
-              {crossfadePlan.stretchFactor.toFixed(2)} · phase error{' '}
-              {crossfadePlan.alignment.phaseErrorBeats.toFixed(2)} beats.
+              {inputStatus} · {inputLabel} · drag MP3/WAV/FLAC/OGG anywhere on this panel.
+              {crossfadeResult
+                ? ` Last crossfade ${Math.round(crossfadeResult.bpm)} BPM · stretch ×${crossfadeResult.stretch.toFixed(2)} · phase ${crossfadeResult.phaseError.toFixed(2)} beats · harmony ${Math.round(crossfadeResult.harmonic * 100)}%.`
+                : ''}
             </p>
           </div>
         </TabsContent>

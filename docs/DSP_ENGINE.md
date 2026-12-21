@@ -13,6 +13,8 @@ gracefully.
 | `src/lib/dsp/pitchKeyDetector.ts` | pYIN f0 tracking, Krumhansl-Schmuckler 24-key detection, tempo |
 | `src/lib/dsp/cqtNmf.ts` | Constant-Q transform, KL-divergence NMF, stem masks/hints, phase-vocoder entry points |
 | `src/lib/audio/beatCrossfader.ts` | Beat/downbeat grids, equal-power + resonant filter-sweep auto-crossfade |
+| `src/lib/audio/liveInput.ts` | Web Audio demo/file/mic hub with mono + split-stereo AnalyserNodes |
+| `src/lib/dsp/chordTracker.ts` | 12-bin chromagram template matching, chord hysteresis, tempo stability |
 | `src/lib/audio/spectralRadio.ts` | Camelot-wheel/BPM weighted harmonic radio over the CSR local-push PPR |
 | `src/lib/dsp/eliasWaveform.ts` | Delta-ZigZag + Elias-Fano waveform container with O(1) seeking and markers |
 | `src/lib/dsp/audioFingerprint.ts` | Constellation peaks, 32-bit combinatorial hashes, clip ID and lineage matching |
@@ -82,6 +84,31 @@ vocoder, and renders an equal-power transition through a resonant TPT
 state-variable filter sweep (outgoing low-pass closing, incoming high-pass
 opening).
 
+## Live input, canvas scope and chord tracking
+
+`liveInput.ts` owns a single Web Audio graph for the Scope. A looping demo
+buffer, a decoded dropped file (MP3/WAV/FLAC/OGG via `decodeAudioData`) or
+`getUserMedia` feeds an input bus connected to a mono `AnalyserNode` and a
+`ChannelSplitterNode` with left/right analysers. A zero-gain sink keeps the
+analyser branches pulled by the destination. Without Web Audio the async
+methods return `null` and the panel keeps the deterministic demo fallback.
+
+The canvas loop runs at 60 fps. The spectrogram is a rolling log-frequency
+image: one column per frame comes from `getFloatFrequencyData` (dB mapped
+through a 55 Hz-5 kHz constant-Q grid) or the fallback CQT frame, and the
+goniometer strokes a mid/side Lissajous from `getFloatTimeDomainData` on the
+split channels. Only an image blit and ~640 points are drawn per frame.
+
+`chordTracker.ts` folds an FFT spectrum into 12 chroma bins and matches
+rotated templates for major, minor, dominant/major/minor sevenths, sus4,
+diminished and augmented chords. A hysteresis vote prevents flicker, segments
+are logged against the playhead, and BPM stability is the MAD-normalised
+median of recent tempo estimates.
+
+`beatCrossfader.ts` also accepts Camelot codes and reports a harmonic score
+(Camelot-wheel compatibility blended with tempo compatibility) alongside the
+downbeat alignment and stretch factor.
+
 ## Stems and spectral masks
 
 CQT bands are log-spaced (12 per octave by default) and each band has a
@@ -142,7 +169,7 @@ bitrate counters; both are mergeable across sessions.
 
 ```
 npx tsc --noEmit
-npx vitest run --reporter=dot --silent   # 270 tests across 40 files
+npx vitest run --reporter=dot --silent   # 299 tests across 42 files
 npm run build
 ```
 

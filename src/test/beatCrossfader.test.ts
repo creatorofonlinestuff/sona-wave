@@ -208,6 +208,26 @@ describe('beat crossfader', () => {
     for (const value of output) expect(Number.isFinite(value)).toBe(true);
   }, 30000);
 
+  it('scores key-compatible transitions higher', () => {
+    const near = planBeatCrossfade(outgoing, incoming, RATE, {
+      beats: 4,
+      outgoingCamelot: '8A',
+      incomingCamelot: '9A',
+    });
+    const far = planBeatCrossfade(outgoing, incoming, RATE, {
+      beats: 4,
+      outgoingCamelot: '8A',
+      incomingCamelot: '2B',
+    });
+    expect(near.harmonicScore).toBeGreaterThan(far.harmonicScore);
+    expect(near.harmonicScore).toBeGreaterThan(0.5);
+    expect(far.harmonicScore).toBeGreaterThan(0);
+  });
+
+  it('leaves the harmonic score at zero without keys', () => {
+    expect(planBeatCrossfade(outgoing, incoming, RATE, { beats: 4 }).harmonicScore).toBe(0);
+  });
+
   it('survives empty and tiny inputs', () => {
     expect(() => renderBeatCrossfade(new Float32Array(0), new Float32Array(0), RATE)).not.toThrow();
     const { output } = renderBeatCrossfade(outgoing, new Float32Array(0), RATE, { beats: 4 });
