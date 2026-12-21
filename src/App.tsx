@@ -92,6 +92,7 @@ import { PaletteStudio } from './components/PaletteStudio';
 import { PercussionPanel } from './components/PercussionPanel';
 import { ProducerPanel } from './components/ProducerPanel';
 import { ProvenancePanel } from './components/ProvenancePanel';
+import { RealtimeLabPanel } from './components/RealtimeLabPanel';
 import { SequencerPanel } from './components/SequencerPanel';
 import { SketchBar } from './components/SketchBar';
 import { StemExportPanel } from './components/StemExportPanel';
@@ -1667,6 +1668,8 @@ export default function App() {
               onExport={(format) => void handleStemExport(format)}
             />
           ) : null}
+
+          {mode === 'mastering' ? <RealtimeLabPanel className="span-12" /> : null}
 
           {mode === 'producer' || mode === 'mastering' ? (
             <MicPanel

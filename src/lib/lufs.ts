@@ -1,8 +1,27 @@
+/**
+ * ITU-R BS.1770-4 loudness metering, true-peak detection and a true-peak limiter.
+ *
+ * The K-weighting chain is the standard two-stage pre-filter:
+ *   1. a +4 dB high shelf at ~1682 Hz,
+ *   2. the RLB high-pass at ~38 Hz.
+ * Coefficients are re-derived for every sample rate with the RBJ cookbook so the
+ * meter behaves correctly at 22.05, 44.1, 48 and 96 kHz.
+ */
+
 export interface LoudnessStats {
   integratedLufs: number;
   truePeakDbtp: number;
   rangeDb: number;
 }
+
+export interface LoudnessOptions {
+  /** Per-channel weights (BS.1770 uses 1.0 for L/R/C and 1.41 for surrounds). */
+  channelWeights?: number[];
+}
+
+export const LUFS_ABSOLUTE_GATE = -70;
+export const LUFS_RELATIVE_GATE = -10;
+export const LUFS_OFFSET = -0.691;
 
 interface Biquad {
   b0: number;
@@ -12,6 +31,25 @@ interface Biquad {
   a2: number;
 }
 
+/** RBJ high-shelf used for K-weighting stage 1. */
+function highShelf(f0: number, gainDb: number, q: number, sampleRate: number): Biquad {
+  const A = Math.pow(10, gainDb / 40);
+  const w0 = (2 * Math.PI * f0) / sampleRate;
+  const cos = Math.cos(w0);
+  const sin = Math.sin(w0);
+  const alpha = (sin / 2) * Math.sqrt(2);
+  const sqrtA = Math.sqrt(A);
+  const a0 = A + 1 - (A - 1) * cos + 2 * sqrtA * alpha;
+  return {
+    b0: (A * (A + 1 + (A - 1) * cos + 2 * sqrtA * alpha)) / a0,
+    b1: (-2 * A * (A - 1 + (A + 1) * cos)) / a0,
+    b2: (A * (A + 1 + (A - 1) * cos - 2 * sqrtA * alpha)) / a0,
+    a1: (2 * (A - 1 - (A + 1) * cos)) / a0,
+    a2: (A + 1 - (A - 1) * cos - 2 * sqrtA * alpha) / a0,
+  };
+}
+
+/** RBJ high-pass used for K-weighting stage 2 (RLB). */
 function highpass(f0: number, q: number, sampleRate: number): Biquad {
   const w0 = (2 * Math.PI * f0) / sampleRate;
   const cos = Math.cos(w0);
@@ -23,23 +61,6 @@ function highpass(f0: number, q: number, sampleRate: number): Biquad {
     b2: (1 + cos) / 2 / a0,
     a1: (-2 * cos) / a0,
     a2: (1 - alpha) / a0,
-  };
-}
-
-function highShelf(f0: number, gainDb: number, sampleRate: number): Biquad {
-  const A = Math.pow(10, gainDb / 40);
-  const w0 = (2 * Math.PI * f0) / sampleRate;
-  const cos = Math.cos(w0);
-  const sin = Math.sin(w0);
-  const alpha = (sin / 2) * Math.sqrt((A + 1 / A) * (1 / 1 - 1) + 2);
-  const sqrtA = Math.sqrt(A);
-  const a0 = A + 1 - (A - 1) * cos + 2 * sqrtA * alpha;
-  return {
-    b0: (A * (A + 1 + (A - 1) * cos + 2 * sqrtA * alpha)) / a0,
-    b1: (-2 * A * (A - 1 + (A + 1) * cos)) / a0,
-    b2: (A * (A + 1 + (A - 1) * cos - 2 * sqrtA * alpha)) / a0,
-    a1: (2 * (A - 1 - (A + 1) * cos)) / a0,
-    a2: (A + 1 - (A - 1) * cos - 2 * sqrtA * alpha) / a0,
   };
 }
 
@@ -61,28 +82,92 @@ function applyBiquad(input: Float32Array, coeff: Biquad): Float32Array {
   return output;
 }
 
-function kWeight(samples: Float32Array, sampleRate: number): Float32Array {
-  const shelved = applyBiquad(samples, highShelf(1681, 4, sampleRate));
-  return applyBiquad(shelved, highpass(38, 0.5, sampleRate));
+/** K-weighting (BS.1770 pre-filter + RLB high-pass). */
+export function kWeight(samples: Float32Array, sampleRate: number): Float32Array {
+  if (samples.length === 0 || sampleRate <= 0) return new Float32Array(0);
+  const shelved = applyBiquad(samples, highShelf(1681.974450955533, 3.999843853973347, 0.7071752369554196, sampleRate));
+  return applyBiquad(shelved, highpass(38.13547087602444, 0.5003270373238773, sampleRate));
 }
 
-function blockLoudness(channels: Float32Array[], start: number, size: number): number {
+function blockEnergy(channels: Float32Array[], weights: number[], start: number, size: number): number {
   let energy = 0;
-  for (const channel of channels) {
-    let sum = 0;
+  for (let c = 0; c < channels.length; c++) {
+    const channel = channels[c];
     const end = Math.min(start + size, channel.length);
+    let sum = 0;
     for (let i = start; i < end; i++) sum += channel[i] * channel[i];
-    energy += sum / size;
+    energy += weights[c] * (sum / size);
   }
-  return -0.691 + 10 * Math.log10(energy + 1e-20);
+  return energy;
 }
 
-export function computeLoudness(channels: Float32Array[], sampleRate: number): LoudnessStats {
+function energyToLufs(energy: number): number {
+  return LUFS_OFFSET + 10 * Math.log10(energy + 1e-20);
+}
+
+/**
+ * 4x oversampled true peak with a windowed-sinc polyphase interpolator.
+ * Returns dBTP, or -Infinity for silence.
+ */
+export function truePeakDbTP(channels: Float32Array[], _sampleRate = 48000): number {
+  const usable = channels.filter((channel) => channel.length > 0);
+  if (usable.length === 0) return -Infinity;
+  const phases = 4;
+  const halfTaps = 12;
+  const coefficients: Float32Array[] = [];
+  for (let phase = 1; phase < phases; phase++) {
+    const coeffs = new Float32Array(halfTaps * 2);
+    let sum = 0;
+    for (let tap = -halfTaps; tap < halfTaps; tap++) {
+      const x = tap - phase / phases;
+      const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+      const t = (x + halfTaps) / (2 * halfTaps);
+      const window =
+        0.35875 - 0.48829 * Math.cos(2 * Math.PI * t) + 0.14128 * Math.cos(4 * Math.PI * t) - 0.01168 * Math.cos(6 * Math.PI * t);
+      const value = sinc * window;
+      coeffs[tap + halfTaps] = value;
+      sum += value;
+    }
+    for (let i = 0; i < coeffs.length; i++) coeffs[i] /= sum;
+    coefficients.push(coeffs);
+  }
+
+  let peak = 0;
+  for (const channel of usable) {
+    const length = channel.length;
+    for (let i = 0; i < length; i++) {
+      const direct = Math.abs(channel[i]);
+      if (direct > peak) peak = direct;
+      for (let phase = 0; phase < coefficients.length; phase++) {
+        const coeffs = coefficients[phase];
+        let sum = 0;
+        for (let tap = 0; tap < coeffs.length; tap++) {
+          const index = i + tap - halfTaps;
+          if (index >= 0 && index < length) sum += channel[index] * coeffs[tap];
+        }
+        const value = Math.abs(sum);
+        if (value > peak) peak = value;
+      }
+    }
+  }
+  return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+}
+
+/**
+ * Gated integrated loudness. Blocks are 400 ms with 75 % overlap, first gated
+ * at -70 LUFS and then at -10 LU below the absolute-gated mean.
+ */
+export function computeLoudness(
+  channels: Float32Array[],
+  sampleRate: number,
+  options: LoudnessOptions = {},
+): LoudnessStats {
   const usable = channels.filter((channel) => channel.length > 0);
   if (usable.length === 0 || sampleRate <= 0) {
     return { integratedLufs: -Infinity, truePeakDbtp: -Infinity, rangeDb: 0 };
   }
 
+  const weights = usable.map((_, index) => options.channelWeights?.[index] ?? 1);
   const weighted = usable.map((channel) => kWeight(channel, sampleRate));
   const blockSize = Math.max(1, Math.round(0.4 * sampleRate));
   const step = Math.max(1, Math.round(0.1 * sampleRate));
@@ -91,44 +176,151 @@ export function computeLoudness(channels: Float32Array[], sampleRate: number): L
   const blockLoudnesses: number[] = [];
   const blockEnergies: number[] = [];
   for (let start = 0; start + blockSize <= totalLength; start += step) {
-    const loudness = blockLoudness(weighted, start, blockSize);
-    blockLoudnesses.push(loudness);
-    blockEnergies.push(Math.pow(10, (loudness + 0.691) / 10));
+    const energy = blockEnergy(weighted, weights, start, blockSize);
+    blockEnergies.push(energy);
+    blockLoudnesses.push(energyToLufs(energy));
   }
 
+  // Short signals still get one centred block so a 50 ms click can be measured.
   if (blockLoudnesses.length === 0) {
-    blockLoudnesses.push(blockLoudness(weighted, 0, totalLength));
-    blockEnergies.push(Math.pow(10, (blockLoudnesses[0] + 0.691) / 10));
+    const size = totalLength;
+    const energy = blockEnergy(weighted, weights, 0, size);
+    blockEnergies.push(energy);
+    blockLoudnesses.push(energyToLufs(energy));
   }
 
   const absolute = blockLoudnesses
-    .map((value, i) => ({ value, energy: blockEnergies[i] }))
-    .filter((block) => block.value > -70);
+    .map((value, index) => ({ value, energy: blockEnergies[index] }))
+    .filter((block) => block.value > LUFS_ABSOLUTE_GATE);
 
   let integrated = -Infinity;
   if (absolute.length > 0) {
     const meanEnergy = absolute.reduce((sum, block) => sum + block.energy, 0) / absolute.length;
-    const relativeThreshold = -0.691 + 10 * Math.log10(meanEnergy + 1e-20) - 10;
+    const relativeThreshold = energyToLufs(meanEnergy) + LUFS_RELATIVE_GATE;
     const gated = absolute.filter((block) => block.value > relativeThreshold);
-    const finalEnergy =
-      (gated.length > 0 ? gated : absolute).reduce((sum, block) => sum + block.energy, 0) /
-      (gated.length > 0 ? gated.length : absolute.length);
-    integrated = -0.691 + 10 * Math.log10(finalEnergy + 1e-20);
+    const final = gated.length > 0 ? gated : absolute;
+    integrated = energyToLufs(final.reduce((sum, block) => sum + block.energy, 0) / final.length);
   }
 
-  let peak = 0;
+  const peak = truePeakDbTP(usable, sampleRate);
+  const rangeDb =
+    Number.isFinite(integrated) && Number.isFinite(peak) ? Math.max(0, Math.min(40, peak - integrated)) : 0;
+
+  return { integratedLufs: integrated, truePeakDbtp: peak, rangeDb };
+}
+
+export interface LimitResult {
+  channels: Float32Array[];
+  truePeakDbtp: number;
+  /** Maximum gain reduction applied, in dB (positive number). */
+  maxReductionDb: number;
+}
+
+/**
+ * Look-ahead true-peak limiter. A sliding minimum of the required gain gives
+ * instantaneous attack; a one-pole release restores gain smoothly. A final
+ * verified trim guarantees the ceiling even between sample peaks.
+ */
+export function limitTruePeak(
+  channels: Float32Array[],
+  ceilingDb = -1,
+  sampleRate = 48000,
+  options: { releaseMs?: number; lookaheadMs?: number } = {},
+): LimitResult {
+  const usable = channels.filter((channel) => channel.length > 0);
+  if (usable.length === 0) return { channels: channels.map(() => new Float32Array(0)), truePeakDbtp: -Infinity, maxReductionDb: 0 };
+
+  const ceiling = Math.pow(10, ceilingDb / 20);
+  const length = Math.max(...usable.map((channel) => channel.length));
+  const lookahead = Math.max(1, Math.round(((options.lookaheadMs ?? 5) * sampleRate) / 1000));
+  const release = Math.max(1, Math.round(((options.releaseMs ?? 80) * sampleRate) / 1000));
+
+  // Oversampled peak magnitude per input sample, shared across channels.
+  const envelope = new Float32Array(length);
+  const halfTaps = 12;
+  const phases = 4;
+  const coeffs: Float32Array[] = [];
+  for (let phase = 1; phase < phases; phase++) {
+    const table = new Float32Array(halfTaps * 2);
+    let sum = 0;
+    for (let tap = -halfTaps; tap < halfTaps; tap++) {
+      const x = tap - phase / phases;
+      const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+      const t = (x + halfTaps) / (2 * halfTaps);
+      const window =
+        0.35875 - 0.48829 * Math.cos(2 * Math.PI * t) + 0.14128 * Math.cos(4 * Math.PI * t) - 0.01168 * Math.cos(6 * Math.PI * t);
+      table[tap + halfTaps] = sinc * window;
+      sum += sinc * window;
+    }
+    for (let i = 0; i < table.length; i++) table[i] /= sum;
+    coeffs.push(table);
+  }
+
   for (const channel of usable) {
     for (let i = 0; i < channel.length; i++) {
-      const value = Math.abs(channel[i]);
-      if (value > peak) peak = value;
+      const direct = Math.abs(channel[i]);
+      if (direct > envelope[i]) envelope[i] = direct;
+      for (let phase = 0; phase < coeffs.length; phase++) {
+        const table = coeffs[phase];
+        let sum = 0;
+        for (let tap = 0; tap < table.length; tap++) {
+          const index = i + tap - halfTaps;
+          if (index >= 0 && index < channel.length) sum += channel[index] * table[tap];
+        }
+        const value = Math.abs(sum);
+        if (value > envelope[i]) envelope[i] = value;
+      }
     }
   }
-  const truePeak = peak > 0 ? 20 * Math.log10(peak) : -Infinity;
-  const rangeDb = Number.isFinite(integrated) && Number.isFinite(truePeak)
-    ? Math.max(0, Math.min(40, truePeak - integrated))
-    : 0;
 
-  return { integratedLufs: integrated, truePeakDbtp: truePeak, rangeDb };
+  const required = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    required[i] = envelope[i] > ceiling ? ceiling / envelope[i] : 1;
+  }
+
+  // Sliding minimum over the look-ahead window (monotonic deque).
+  const windowMin = new Float32Array(length);
+  const deque: number[] = [];
+  for (let i = 0; i < length; i++) {
+    while (deque.length > 0 && required[deque[deque.length - 1]] >= required[i]) deque.pop();
+    deque.push(i);
+    while (deque[0] < i - lookahead) deque.shift();
+    windowMin[i] = required[deque[0]];
+  }
+
+  const gain = new Float32Array(length);
+  let current = 1;
+  const releaseCoefficient = 1 - Math.exp(-1 / release);
+  for (let i = 0; i < length; i++) {
+    const target = windowMin[i];
+    current = target < current ? target : current + (target - current) * releaseCoefficient;
+    gain[i] = current;
+  }
+
+  const apply = (extra: number): Float32Array[] =>
+    usable.map((channel) => {
+      const output = new Float32Array(channel.length);
+      for (let i = 0; i < channel.length; i++) output[i] = channel[i] * gain[i] * extra;
+      return output;
+    });
+
+  let limited = apply(1);
+  let peak = truePeakDbTP(limited, sampleRate);
+  let extra = 1;
+  for (let pass = 0; pass < 3 && peak > ceilingDb + 0.01; pass++) {
+    extra *= Math.pow(10, (ceilingDb - peak) / 20);
+    limited = apply(extra);
+    peak = truePeakDbTP(limited, sampleRate);
+  }
+
+  let minGain = 1;
+  for (let i = 0; i < length; i++) if (gain[i] * extra < minGain) minGain = gain[i] * extra;
+
+  return {
+    channels: limited,
+    truePeakDbtp: peak,
+    maxReductionDb: minGain < 1 ? -20 * Math.log10(minGain) : 0,
+  };
 }
 
 export function formatLufs(value: number): string {

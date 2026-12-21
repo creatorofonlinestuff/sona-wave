@@ -138,4 +138,22 @@ describe('adaptive studio UI', () => {
     fireEvent.click(screen.getByRole('option', { name: /Music Check mode/i }));
     expect(screen.getByRole('heading', { name: /Mastering Rack/i })).toBeInTheDocument();
   });
+
+  it('opens the low-bandwidth audio lab with stems, radio and telemetry', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Music Check' }));
+    expect(screen.getByRole('heading', { name: /Low-Bandwidth Audio Lab/i })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /High definition waveform envelope/i })).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Stems/i }));
+    expect(screen.getByRole('switch', { name: 'vocal mute' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'bass mute' })).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Harmonic radio/i }));
+    expect(screen.getByRole('button', { name: /Open radio drawer/i })).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Telemetry/i }));
+    expect(screen.getAllByText(/LUFS/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Clock sync/).length).toBeGreaterThan(0);
+  });
 });
