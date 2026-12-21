@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AudioWaveform,
   Gauge,
+  Lock,
   Radio,
+  ScanLine,
   Scissors,
   Sparkles,
   Timer,
+  Unlock,
   Waves,
 } from 'lucide-react';
 import {
@@ -33,12 +36,16 @@ import {
 import { computeLoudness, formatDb, formatLufs } from '../lib/lufs';
 import { compressionRatio, compressWaveform, seekWaveform, decompressEnvelope } from '../lib/dsp/eliasWaveform';
 import { simulateJitterBuffer } from '../lib/dsp/kalmanAbr';
-import { isolateStems } from '../lib/dsp/cqtNmf';
+import { cqt, isolateStems, phaseVocoderPitchShift } from '../lib/dsp/cqtNmf';
+import { analyzePitchKey } from '../lib/dsp/pitchKeyDetector';
+import { spectralPeakConcentration } from '../lib/dsp/phaseLockedVocoder';
+import { fft } from '../lib/dsp/fft';
 import {
   buildHarmonicRadioGraph,
   describeTransition,
   harmonicRadioQueue,
 } from '../lib/audio/spectralRadio';
+import { planBeatCrossfade } from '../lib/audio/beatCrossfader';
 import { estimateClockOffset } from '../lib/sync/deltaCrdt';
 import { StreamTelemetry } from '../lib/sync/sketches';
 import { mulberry32 } from '../lib/random';
@@ -126,6 +133,158 @@ function WaveformPath({ envelope, buckets, width = 640, height = 96 }: {
   );
 }
 
+function magnitudeSpectrum(samples: Float32Array, frameSize = 4096): Float64Array {
+  const re = new Float64Array(frameSize);
+  const im = new Float64Array(frameSize);
+  for (let i = 0; i < frameSize; i++) {
+    const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / frameSize);
+    re[i] = (samples[i] ?? 0) * window;
+  }
+  fft(re, im);
+  return Float64Array.from({ length: frameSize / 2 }, (_, bin) => Math.hypot(re[bin], im[bin]));
+}
+
+function parseHexColor(value: string, fallback: [number, number, number]): [number, number, number] {
+  const match = /^#([0-9a-f]{6})$/i.exec(value.trim());
+  if (!match) return fallback;
+  const int = Number.parseInt(match[1], 16);
+  return [(int >> 16) & 255, (int >> 8) & 255, int & 255];
+}
+
+interface SpectrogramData {
+  magnitudes: Float32Array;
+  frames: number;
+  bins: number;
+}
+
+/**
+ * 60 fps canvas scope: a pre-rendered CQ-mel spectrogram image scrolled by a
+ * playhead plus a Lissajous mid/side goniometer. The rAF loop only blits one
+ * image and strokes ~640 points per frame; no per-frame allocation.
+ */
+function ScopeVisualizer({
+  spectrogram,
+  stereo,
+}: {
+  spectrogram: SpectrogramData;
+  stereo: { left: Float32Array; right: Float32Array };
+}) {
+  const spectrogramRef = useRef<HTMLCanvasElement | null>(null);
+  const goniometerRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const spectrogramCanvas = spectrogramRef.current;
+    const goniometerCanvas = goniometerRef.current;
+    if (!spectrogramCanvas || !goniometerCanvas) return;
+    const spectrogramContext = spectrogramCanvas.getContext('2d');
+    const goniometerContext = goniometerCanvas.getContext('2d');
+    if (!spectrogramContext || !goniometerContext) return; // jsdom has no 2D context
+
+    const { frames, bins, magnitudes } = spectrogram;
+    if (frames === 0 || bins === 0) return;
+    const computed = getComputedStyle(spectrogramCanvas);
+    const accent = parseHexColor(computed.getPropertyValue('--accent-primary'), [107, 29, 47]);
+    const base = parseHexColor(computed.getPropertyValue('--bg-inset'), [236, 230, 221]);
+    const cool = parseHexColor(computed.getPropertyValue('--accent-cool'), [15, 118, 110]);
+    const border = parseHexColor(computed.getPropertyValue('--border-strong'), [211, 202, 189]);
+
+    let maximum = 0;
+    for (const value of magnitudes) if (value > maximum) maximum = value;
+    const offscreen = document.createElement('canvas');
+    offscreen.width = frames;
+    offscreen.height = bins;
+    const offscreenContext = offscreen.getContext('2d');
+    if (!offscreenContext) return;
+    const image = offscreenContext.createImageData(frames, bins);
+    const scale = Math.log1p(maximum * 12) || 1;
+    for (let frame = 0; frame < frames; frame++) {
+      for (let bin = 0; bin < bins; bin++) {
+        const intensity = Math.log1p(magnitudes[frame * bins + bin] * 12) / scale;
+        const at = ((bins - 1 - bin) * frames + frame) * 4;
+        image.data[at] = base[0] + (accent[0] - base[0]) * intensity;
+        image.data[at + 1] = base[1] + (accent[1] - base[1]) * intensity;
+        image.data[at + 2] = base[2] + (accent[2] - base[2]) * intensity;
+        image.data[at + 3] = 255;
+      }
+    }
+    offscreenContext.putImageData(image, 0, 0);
+
+    let raf = 0;
+    let playhead = 0;
+    let offset = 0;
+    const points = 640;
+    const draw = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const spectrogramBox = spectrogramCanvas.getBoundingClientRect();
+      const width = Math.max(1, Math.round(spectrogramBox.width * dpr));
+      const height = Math.max(1, Math.round(spectrogramBox.height * dpr));
+      if (spectrogramCanvas.width !== width) spectrogramCanvas.width = width;
+      if (spectrogramCanvas.height !== height) spectrogramCanvas.height = height;
+      spectrogramContext.clearRect(0, 0, width, height);
+      spectrogramContext.imageSmoothingEnabled = false;
+      spectrogramContext.drawImage(offscreen, 0, 0, width, height);
+      playhead = (playhead + 0.0022) % 1;
+      spectrogramContext.fillStyle = `rgb(${cool[0]},${cool[1]},${cool[2]})`;
+      spectrogramContext.fillRect(playhead * width, 0, Math.max(1, 1.5 * dpr), height);
+
+      const goniometerBox = goniometerCanvas.getBoundingClientRect();
+      const gWidth = Math.max(1, Math.round(goniometerBox.width * dpr));
+      const gHeight = Math.max(1, Math.round(goniometerBox.height * dpr));
+      if (goniometerCanvas.width !== gWidth) goniometerCanvas.width = gWidth;
+      if (goniometerCanvas.height !== gHeight) goniometerCanvas.height = gHeight;
+      goniometerContext.clearRect(0, 0, gWidth, gHeight);
+      goniometerContext.strokeStyle = `rgba(${border[0]},${border[1]},${border[2]},0.55)`;
+      goniometerContext.lineWidth = Math.max(1, dpr * 0.75);
+      goniometerContext.beginPath();
+      goniometerContext.moveTo(gWidth / 2 - 10 * dpr, gHeight / 2);
+      goniometerContext.lineTo(gWidth / 2 + 10 * dpr, gHeight / 2);
+      goniometerContext.moveTo(gWidth / 2, gHeight / 2 - 10 * dpr);
+      goniometerContext.lineTo(gWidth / 2, gHeight / 2 + 10 * dpr);
+      goniometerContext.stroke();
+
+      const radius = Math.min(gWidth, gHeight) / 2 - 8 * dpr;
+      const length = Math.min(stereo.left.length, stereo.right.length);
+      goniometerContext.beginPath();
+      for (let i = 0; i < points && length > 0; i++) {
+        const index = (offset + i) % length;
+        const mid = (stereo.left[index] + stereo.right[index]) / Math.SQRT2;
+        const side = (stereo.left[index] - stereo.right[index]) / Math.SQRT2;
+        const x = gWidth / 2 + side * radius;
+        const y = gHeight / 2 - mid * radius;
+        if (i === 0) goniometerContext.moveTo(x, y);
+        else goniometerContext.lineTo(x, y);
+      }
+      goniometerContext.strokeStyle = `rgb(${cool[0]},${cool[1]},${cool[2]})`;
+      goniometerContext.globalAlpha = 0.85;
+      goniometerContext.stroke();
+      goniometerContext.globalAlpha = 1;
+      offset = (offset + 4) % Math.max(1, length);
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [spectrogram, stereo]);
+
+  return (
+    <div className="lab-scope-grid">
+      <figure className="lab-scope-figure">
+        <figcaption>
+          <span>Constant-Q mel spectrogram</span>
+          <Badge variant="cool">{spectrogram.bins} bands</Badge>
+        </figcaption>
+        <canvas ref={spectrogramRef} className="lab-scope-canvas" aria-label="Constant-Q mel spectrogram" />
+      </figure>
+      <figure className="lab-scope-figure">
+        <figcaption>
+          <span>Lissajous stereo goniometer</span>
+          <Badge variant="accent">mid / side</Badge>
+        </figcaption>
+        <canvas ref={goniometerRef} className="lab-scope-canvas" aria-label="Lissajous stereo phase goniometer" />
+      </figure>
+    </div>
+  );
+}
+
 export function RealtimeLabPanel({ className }: { className?: string }) {
   const [tab, setTab] = useState('player');
   const [position, setPosition] = useState(0.32);
@@ -133,6 +292,8 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
   const [anchor, setAnchor] = useState('yaman');
   const [levels, setLevels] = useState({ vocal: 0.8, bass: 0.8, percussion: 0.8 });
   const [mutes, setMutes] = useState({ vocal: false, bass: false, percussion: false });
+  const [phaseLock, setPhaseLock] = useState(true);
+  const [xfadeBeats, setXfadeBeats] = useState(8);
 
   const packed = useMemo(
     () =>
@@ -150,6 +311,36 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
 
   const bucket = Math.min(packed.buckets - 1, Math.max(0, Math.round(position * (packed.buckets - 1))));
   const seek = useMemo(() => seekWaveform(packed, bucket), [packed, bucket]);
+
+  const scopeSpectrogram = useMemo<SpectrogramData>(() => {
+    const analysis = cqt(DEMO_SAMPLES, DEMO_RATE, { hop: 128, maxBins: 36, fmax: 5000 });
+    return { magnitudes: analysis.magnitudes, frames: analysis.frames, bins: analysis.bins };
+  }, []);
+
+  const scopeStereo = useMemo(() => {
+    const left = DEMO_SAMPLES.subarray(0, Math.min(DEMO_SAMPLES.length, 11025));
+    const right = new Float32Array(left.length);
+    for (let i = 0; i < left.length; i++) {
+      right[i] = (left[i] * 0.72 + left[Math.max(0, i - 37)] * 0.4) * 0.9;
+    }
+    return { left, right };
+  }, []);
+
+  const phaseShifted = useMemo(
+    () => phaseVocoderPitchShift(DEMO_SAMPLES.subarray(0, 4096), 12, { phaseLock }),
+    [phaseLock],
+  );
+  const mainLobe = useMemo(
+    () => spectralPeakConcentration(magnitudeSpectrum(phaseShifted)),
+    [phaseShifted],
+  );
+
+  const detection = useMemo(() => analyzePitchKey(DEMO_SAMPLES, DEMO_RATE), []);
+
+  const crossfadePlan = useMemo(
+    () => planBeatCrossfade(DEMO_SAMPLES, DEMO_MIX, DEMO_RATE, { beats: xfadeBeats }),
+    [xfadeBeats],
+  );
 
   const stems = useMemo(
     () => isolateStems(DEMO_SAMPLES.subarray(0, 4096), DEMO_RATE, { maxBins: 36, iterations: 55 }),
@@ -229,7 +420,7 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
           <Badge variant="accent">
             <AudioWaveform /> {packed.bytes.length} B waveform
           </Badge>
-          <Badge variant="ok">{Math.round(ratio * 100)}% smaller</Badge>
+          <Badge variant="ok">{(ratio * 100).toFixed(1)}% smaller</Badge>
           <Badge variant="cool">
             <Timer /> {pivot.elapsedMs.toFixed(2)} ms pivot
           </Badge>
@@ -243,6 +434,9 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
         <TabsList aria-label="DSP lab views">
           <TabsTrigger value="player">
             <AudioWaveform size={12} /> Player
+          </TabsTrigger>
+          <TabsTrigger value="scope">
+            <ScanLine size={12} /> Scope
           </TabsTrigger>
           <TabsTrigger value="stems">
             <Scissors size={12} /> Stems
@@ -297,6 +491,48 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
             <p className="hint">
               Delta-ZigZag + Elias-Fano: {packed.bytes.length} bytes from {DEMO_SAMPLES.length * 4} raw
               float bytes, random access decodes one {packed.blockSize}-value block.
+            </p>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="scope">
+          <div className="lab-scope">
+            <div className="lab-scope-controls">
+              <div className="lab-scope-toggle">
+                <Switch
+                  checked={phaseLock}
+                  onCheckedChange={setPhaseLock}
+                  label="Phase-lock identity locking"
+                />
+                <span>
+                  {phaseLock ? <Lock size={11} /> : <Unlock size={11} />} Laroche-Dolson
+                </span>
+                <Badge variant={phaseLock ? 'ok' : 'warn'}>
+                  main lobe {(mainLobe * 100).toFixed(1)}%
+                </Badge>
+              </div>
+              <Badge variant="accent">
+                {detection.key.camelot} · {detection.key.mode} · {Math.round(detection.tempo.bpm)} BPM
+              </Badge>
+              <div className="lab-scope-xfade">
+                <Slider
+                  aria-label="Auto-crossfade beats"
+                  min={1}
+                  max={16}
+                  step={1}
+                  value={[xfadeBeats]}
+                  onValueChange={([value]) => setXfadeBeats(value)}
+                  label="Auto-crossfade"
+                  valueLabel={`${xfadeBeats} beats · ${crossfadePlan.durationSeconds.toFixed(2)} s`}
+                />
+              </div>
+            </div>
+            <ScopeVisualizer spectrogram={scopeSpectrogram} stereo={scopeStereo} />
+            <p className="hint">
+              pYIN f0 · Krumhansl-Schmuckler key · beat grids {Math.round(crossfadePlan.outgoing.bpm)} →{' '}
+              {Math.round(crossfadePlan.incoming.bpm)} BPM · stretch ×
+              {crossfadePlan.stretchFactor.toFixed(2)} · phase error{' '}
+              {crossfadePlan.alignment.phaseErrorBeats.toFixed(2)} beats.
             </p>
           </div>
         </TabsContent>

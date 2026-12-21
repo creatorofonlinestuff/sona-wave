@@ -9,6 +9,7 @@
  */
 
 import { fft, ifft } from './fft';
+import { phaseLockedPitchShift, phaseLockedTimeStretch } from './phaseLockedVocoder';
 
 export interface CqtOptions {
   binsPerOctave?: number;
@@ -697,87 +698,41 @@ export function resampleLinear(samples: Float32Array, toLength: number): Float32
 export interface PhaseVocoderOptions {
   frameSize?: number;
   hop?: number;
-}
-
-function wrapPhase(value: number): number {
-  return value - 2 * Math.PI * Math.round(value / (2 * Math.PI));
+  /** Laroche-Dolson identity phase locking (default true). */
+  phaseLock?: boolean;
+  /** Reset phases on transient onsets (default true). */
+  transientReset?: boolean;
 }
 
 /**
- * Phase-vocoder time stretch. `factor > 1` lengthens the signal while keeping
- * its pitch; the phase accumulator propagates instantaneous frequency.
+ * Phase-locked time stretch. Delegates to the Laroche-Dolson identity
+ * phase-locked vocoder in `phaseLockedVocoder.ts`.
  */
 export function phaseVocoderTimeStretch(
   samples: Float32Array,
   factor: number,
   options: PhaseVocoderOptions = {},
 ): Float32Array {
-  if (samples.length === 0) return new Float32Array(0);
-  const stretch = Math.max(0.1, Math.min(10, factor));
-  if (Math.abs(stretch - 1) < 1e-4) return samples.slice();
-  const frameSize = options.frameSize ?? 1024;
-  const hopA = options.hop ?? frameSize / 4;
-  const hopS = Math.max(1, Math.round(hopA * stretch));
-  const bins = frameSize / 2 + 1;
-  const frames = Math.max(1, 1 + Math.floor((samples.length - frameSize) / hopA));
-  const outFrames = frames;
-  const outLength = (outFrames - 1) * hopS + frameSize;
-  const output = new Float32Array(outLength);
-  const norm = new Float32Array(outLength);
-  const window = hannWindow(frameSize);
-  const previousPhase = new Float64Array(bins);
-  const synthesisPhase = new Float64Array(bins);
-  const expected = new Float64Array(bins);
-  for (let bin = 0; bin < bins; bin++) expected[bin] = (2 * Math.PI * bin * hopA) / frameSize;
-
-  for (let frame = 0; frame < frames; frame++) {
-    const re = new Float64Array(frameSize);
-    const im = new Float64Array(frameSize);
-    const start = frame * hopA;
-    for (let i = 0; i < frameSize; i++) {
-      const index = start + i;
-      re[i] = (index < samples.length ? samples[index] : 0) * window[i];
-    }
-    fft(re, im);
-    const outRe = new Float64Array(frameSize);
-    const outIm = new Float64Array(frameSize);
-    for (let bin = 0; bin < bins; bin++) {
-      const magnitude = Math.hypot(re[bin], im[bin]);
-      const phase = Math.atan2(im[bin], re[bin]);
-      const delta = wrapPhase(phase - previousPhase[bin] - expected[bin]);
-      previousPhase[bin] = phase;
-      const instantaneous = expected[bin] + delta;
-      synthesisPhase[bin] += instantaneous * (hopS / hopA);
-      outRe[bin] = magnitude * Math.cos(synthesisPhase[bin]);
-      outIm[bin] = magnitude * Math.sin(synthesisPhase[bin]);
-      if (bin > 0 && bin < frameSize / 2) {
-        outRe[frameSize - bin] = outRe[bin];
-        outIm[frameSize - bin] = -outIm[bin];
-      }
-    }
-    ifft(outRe, outIm);
-    const outStart = frame * hopS;
-    for (let i = 0; i < frameSize; i++) {
-      output[outStart + i] += outRe[i] * window[i];
-      norm[outStart + i] += window[i] * window[i];
-    }
-  }
-  for (let i = 0; i < outLength; i++) {
-    if (norm[i] > 1e-6) output[i] /= norm[i];
-  }
-  return output;
+  return phaseLockedTimeStretch(samples, factor, {
+    frameSize: options.frameSize,
+    hop: options.hop,
+    phaseLock: options.phaseLock,
+    transientReset: options.transientReset,
+  });
 }
 
-/** Pitch shift in semitones: stretch by r, then resample by r. */
+/** Pitch shift in semitones via the phase-locked stretch + cubic resample. */
 export function phaseVocoderPitchShift(
   samples: Float32Array,
   semitones: number,
   options: PhaseVocoderOptions = {},
 ): Float32Array {
-  const ratio = Math.pow(2, semitones / 12);
-  if (Math.abs(ratio - 1) < 1e-4) return samples.slice();
-  const stretched = phaseVocoderTimeStretch(samples, ratio, options);
-  return resampleLinear(stretched, Math.round(samples.length));
+  return phaseLockedPitchShift(samples, semitones, {
+    frameSize: options.frameSize,
+    hop: options.hop,
+    phaseLock: options.phaseLock,
+    transientReset: options.transientReset,
+  });
 }
 
 export interface PhaseVocoderHandle {

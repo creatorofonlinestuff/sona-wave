@@ -454,10 +454,6 @@ export function compressWaveform(samples: Float32Array, options: WaveformOptions
   });
 }
 
-export function waveformByteSize(samples: number, buckets = DEFAULT_BUCKETS, quantBits = DEFAULT_QUANT_BITS): number {
-  return Math.ceil((buckets * 2 * quantBits) / 8) + samples * 0;
-}
-
 export function compressionRatio(packed: PackedWaveform): number {
   const original = packed.originalSamples * 4;
   return original > 0 ? 1 - packed.bytes.length / original : 0;

@@ -9,7 +9,10 @@ gracefully.
 | --- | --- |
 | `src/lib/lufs.ts` | ITU-R BS.1770-4 K-weighting, gated integrated LUFS, 4× true peak, look-ahead true-peak limiter |
 | `src/lib/dsp/kalmanAbr.ts` | Kalman-Bucy bandwidth tracker + Lyapunov drift-plus-penalty jitter buffer |
-| `src/lib/dsp/cqtNmf.ts` | Constant-Q transform, KL-divergence NMF, stem masks/hints, phase-vocoder pitch & time |
+| `src/lib/dsp/phaseLockedVocoder.ts` | Laroche-Dolson identity phase-locked vocoder, transient phase reset, FFT YIN core |
+| `src/lib/dsp/pitchKeyDetector.ts` | pYIN f0 tracking, Krumhansl-Schmuckler 24-key detection, tempo |
+| `src/lib/dsp/cqtNmf.ts` | Constant-Q transform, KL-divergence NMF, stem masks/hints, phase-vocoder entry points |
+| `src/lib/audio/beatCrossfader.ts` | Beat/downbeat grids, equal-power + resonant filter-sweep auto-crossfade |
 | `src/lib/audio/spectralRadio.ts` | Camelot-wheel/BPM weighted harmonic radio over the CSR local-push PPR |
 | `src/lib/dsp/eliasWaveform.ts` | Delta-ZigZag + Elias-Fano waveform container with O(1) seeking and markers |
 | `src/lib/dsp/audioFingerprint.ts` | Constellation peaks, 32-bit combinatorial hashes, clip ID and lineage matching |
@@ -45,6 +48,40 @@ trade-off. Prefetch bursts are issued when the trend is positive and the queue
 has headroom; emergency mode pins the lowest rung. The hot path is
 benchmarked in `src/test/dspKalman.test.ts` at < 0.05 ms/chunk.
 
+## Phase-locked vocoder, pitch and key
+
+`phaseLockedVocoder.ts` implements the Laroche-Dolson identity phase-locking
+rule around spectral magnitude peaks:
+
+```
+theta_k^syn = theta_k0^syn + (theta_k^ana - theta_k0^ana)
+```
+
+Only each peak's synthesis phase is propagated with its instantaneous
+frequency; bins in the peak's region inherit the rigid analysis phase relation.
+Spectral-flux onsets reset the phase accumulator to the analysis phases, so
+drum attacks and vocal consonants survive stretching. Pitch shifting stretches
+by the exact ratio and reads back at that same ratio (not at the original
+length, which would fold the STFT remainder into a detuned ratio). The earlier
+non-phase-locked caveat is resolved: the coherence test now measures main-lobe
+concentration and the octave shift puts essentially all energy in the 880 Hz
+lobe.
+
+`pitchKeyDetector.ts` computes YIN's cumulative mean normalised difference
+function with an exact FFT cross-correlation fast path (direct loop kept as a
+tested fallback). Sparse CMNDF minima are octave-suppressed and decoded with a
+Viterbi prior over log-frequency, giving pYIN. Chroma from FFT magnitudes
+correlates against the 24 Krumhansl-Kessler profiles, and the winning key is
+tagged on the Camelot wheel. Tempo comes from the onset-envelope
+autocorrelation with harmonic summation. A YIN window runs well under 3 ms.
+
+`beatCrossfader.ts` derives beat and downbeat phases from the same onset
+envelope, aligns the incoming downbeat grid over a 4/4 bar, optionally
+time-stretches the incoming track to the outgoing tempo with the phase-locked
+vocoder, and renders an equal-power transition through a resonant TPT
+state-variable filter sweep (outgoing low-pass closing, incoming high-pass
+opening).
+
 ## Stems and spectral masks
 
 CQT bands are log-spaced (12 per octave by default) and each band has a
@@ -58,9 +95,7 @@ stems) and capped at 1.5 KB by increasing the grid factor. The STFT
 resynthesis pads one frame on each side so the Hann overlap-add never divides
 by a near-zero norm.
 
-The phase vocoder propagates instantaneous frequency per bin for time
-stretching, and pitch shifting is stretch-by-ratio followed by linear
-resampling. `createPhaseVocoderNode` wraps the same engine in a
+`createPhaseVocoderNode` wraps the same phase-locked engine in a
 ScriptProcessorNode, returning `null` when Web Audio is unavailable.
 
 ## Waveform container
@@ -107,7 +142,7 @@ bitrate counters; both are mergeable across sessions.
 
 ```
 npx tsc --noEmit
-npm test        # 224 tests across 37 files
+npx vitest run --reporter=dot --silent   # 270 tests across 40 files
 npm run build
 ```
 

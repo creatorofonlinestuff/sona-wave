@@ -149,6 +149,12 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('switch', { name: 'vocal mute' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'bass mute' })).toBeInTheDocument();
 
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Scope/i }));
+    expect(screen.getByRole('switch', { name: 'Phase-lock identity locking' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Constant-Q mel spectrogram')).toBeInTheDocument();
+    expect(screen.getByLabelText('Lissajous stereo phase goniometer')).toBeInTheDocument();
+    expect(screen.getByText('Auto-crossfade')).toBeInTheDocument();
+
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Harmonic radio/i }));
     expect(screen.getByRole('button', { name: /Open radio drawer/i })).toBeInTheDocument();
 
