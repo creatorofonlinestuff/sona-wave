@@ -65,6 +65,7 @@ import {
 import { estimateClockOffset } from '../lib/sync/deltaCrdt';
 import { StreamTelemetry } from '../lib/sync/sketches';
 import { mulberry32 } from '../lib/random';
+import { SpatialMasteringLab } from './SpatialMasteringLab';
 
 const DEMO_RATE = 22050;
 
@@ -641,6 +642,9 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
           <Badge variant={jitter.underruns === 0 ? 'ok' : 'warn'}>
             {jitter.underruns} underruns
           </Badge>
+          <Badge variant={Math.abs(clockSync.offsetMs) < 15 ? 'ok' : 'warn'}>
+            <Radio /> Listen-along {clockSync.offsetMs.toFixed(1)} ms
+          </Badge>
         </div>
       </div>
 
@@ -657,6 +661,9 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
           </TabsTrigger>
           <TabsTrigger value="radio">
             <Radio size={12} /> Harmonic radio
+          </TabsTrigger>
+          <TabsTrigger value="spatial">
+            <Waves size={12} /> Spatial
           </TabsTrigger>
           <TabsTrigger value="telemetry">
             <Activity size={12} /> Telemetry
@@ -919,6 +926,10 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
               Every edge is a Camelot-wheel and tempo compatibility weight stored in CSR typed arrays.
             </p>
           </div>
+        </TabsContent>
+
+        <TabsContent value="spatial">
+          <SpatialMasteringLab samples={DEMO_SAMPLES} sampleRate={DEMO_RATE} />
         </TabsContent>
 
         <TabsContent value="telemetry">

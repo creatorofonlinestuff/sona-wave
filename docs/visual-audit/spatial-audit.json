@@ -1,0 +1,182 @@
+[
+  {
+    "label": "lab-spatial-room",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/lab-spatial-room-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "HRTF + Schroeder room"
+  },
+  {
+    "label": "lab-mastering-eq",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/lab-mastering-eq-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "6-band EQ curve + limiter"
+  },
+  {
+    "label": "lab-listen-along",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/lab-listen-along-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "clock lock + 16 B delta frame"
+  },
+  {
+    "label": "lab-live-mic",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/lab-live-mic-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "fake Chromium microphone → analyser"
+  },
+  {
+    "label": "lab-demo-groove",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/lab-demo-groove-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "demo buffer → analyser"
+  },
+  {
+    "label": "lab-file-drop",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/lab-file-drop-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "decoded WAV → analyser"
+  },
+  {
+    "label": "lab-spatial-room",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/lab-spatial-room-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "HRTF + Schroeder room"
+  },
+  {
+    "label": "lab-mastering-eq",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/lab-mastering-eq-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "6-band EQ curve + limiter"
+  },
+  {
+    "label": "lab-listen-along",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/lab-listen-along-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "clock lock + 16 B delta frame"
+  },
+  {
+    "label": "lab-live-mic",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/lab-live-mic-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "fake Chromium microphone → analyser"
+  },
+  {
+    "label": "lab-demo-groove",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/lab-demo-groove-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "demo buffer → analyser"
+  },
+  {
+    "label": "lab-file-drop",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/lab-file-drop-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "decoded WAV → analyser"
+  }
+]
