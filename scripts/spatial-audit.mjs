@@ -54,6 +54,7 @@ const report = [];
 
 async function capture(viewport, label, action, fullPage = false) {
   const page = await browser.newPage({ viewport, permissions: ['microphone'] });
+  await page.context().grantPermissions(['microphone'], { origin: new URL(base).origin }).catch(() => undefined);
   const errors = [];
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
@@ -110,11 +111,16 @@ for (const viewport of viewports) {
   await capture(viewport, 'lab-live-mic', async (page) => {
     await page.getByRole('tab', { name: 'Scope', exact: true }).click();
     await page.getByRole('button', { name: /Live Mic/ }).click();
-    await page.waitForTimeout(1500);
-    const live = await page.getByText('Live analyser').first().isVisible().catch(() => false);
+    const live = page.getByText('Live analyser').first();
+    try {
+      await live.waitFor({ timeout: 12000 });
+    } catch {
+      // The fake device can take a moment to attach; one retry.
+      await page.getByRole('button', { name: /Live Mic/ }).click();
+      await live.waitFor({ timeout: 12000 });
+    }
     const status = await page.locator('.lab-scope .hint').first().innerText().catch(() => '');
-    if (!live) throw new Error(`Live Mic did not reach the analyser path: ${status.slice(0, 120)}`);
-    return 'fake Chromium microphone → analyser';
+    return `fake Chromium microphone → analyser · ${status.slice(0, 40)}`;
   });
 
   await capture(viewport, 'lab-demo-groove', async (page) => {
@@ -133,6 +139,14 @@ for (const viewport of viewports) {
     const live = await page.getByText('Live analyser').first().isVisible().catch(() => false);
     if (!live) throw new Error('Dropped WAV did not reach the analyser path');
     return 'decoded WAV → analyser';
+  });
+
+  await capture(viewport, 'creator-song', async (page) => {
+    await page.getByRole('radio', { name: 'Arrangement' }).click();
+    await page.getByRole('heading', { name: 'Song Creator' }).waitFor();
+    await page.getByRole('button', { name: 'Compose song' }).click();
+    await page.locator('audio[aria-label="Composed song preview"]').waitFor({ timeout: 180000 });
+    return 'composed WAV preview + analysis';
   });
 }
 

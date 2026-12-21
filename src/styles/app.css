@@ -4930,3 +4930,62 @@ input[type='range']:active::-webkit-slider-thumb {
   font-size: var(--text-xs);
   padding: 5px 8px;
 }
+/* Song creator */
+.song-creator-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.song-creator-transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.song-audio {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 34px;
+}
+
+.song-sections {
+  display: flex;
+  gap: 3px;
+  margin-top: 8px;
+}
+
+.song-section {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 3px 4px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .song-section {
+    font-size: 8px;
+  }
+}
+.creator-controls {
+  flex-wrap: wrap;
+}
+
+.creator-controls .sw-toggle-group {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+}

@@ -57,7 +57,7 @@
       "clientWidth": 1440
     },
     "fits": true,
-    "note": "fake Chromium microphone → analyser"
+    "note": "fake Chromium microphone → analyser · Live · Live microphone @ 48000 Hz · Live"
   },
   {
     "label": "lab-demo-groove",
@@ -88,6 +88,21 @@
     },
     "fits": true,
     "note": "decoded WAV → analyser"
+  },
+  {
+    "label": "creator-song",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "file": "docs/visual-audit/creator-song-1440x900.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "clientWidth": 1440
+    },
+    "fits": true,
+    "note": "composed WAV preview + analysis"
   },
   {
     "label": "lab-spatial-room",
@@ -147,7 +162,7 @@
       "clientWidth": 390
     },
     "fits": true,
-    "note": "fake Chromium microphone → analyser"
+    "note": "fake Chromium microphone → analyser · Live · Live microphone @ 48000 Hz · Live"
   },
   {
     "label": "lab-demo-groove",
@@ -178,5 +193,20 @@
     },
     "fits": true,
     "note": "decoded WAV → analyser"
+  },
+  {
+    "label": "creator-song",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "file": "docs/visual-audit/creator-song-390x844.png",
+    "errors": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "fits": true,
+    "note": "composed WAV preview + analysis"
   }
 ]
