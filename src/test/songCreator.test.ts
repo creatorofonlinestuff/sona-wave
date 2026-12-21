@@ -97,6 +97,17 @@ describe('mathematical song creator', () => {
     expect(song.analysis.limiterReductionDb).toBeGreaterThanOrEqual(0);
   });
 
+  it('reports short-term loudness, LRA and a third-order ambisonic direction', () => {
+    expect(song.analysis.loudnessRangeLu).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(song.analysis.shortTermLufs)).toBe(true);
+    expect(song.analysis.ambisonic.order).toBe(3);
+    expect(song.analysis.ambisonic.channels).toBe(16);
+    expect(song.analysis.ambisonic.hrirTaps).toBe(128);
+    expect(song.analysis.ambisonic.directivity).toBeGreaterThanOrEqual(0);
+    expect(song.analysis.ambisonic.directivity).toBeLessThanOrEqual(1);
+    expect(song.analysis.ambisonic.decoderGain).toBeGreaterThanOrEqual(0.01);
+  });
+
   it('compresses the waveform well past 90 %', () => {
     expect(song.analysis.waveformBytes).toBeGreaterThan(0);
     expect(song.analysis.waveformRatio).toBeGreaterThan(0.9);
@@ -155,10 +166,13 @@ describe('mathematical song creator', () => {
       'krumhansl',
       'kl-nmf',
       'hrtf',
+      'spherical-harmonics',
+      'hrtf-partitioned',
       'schroeder',
       'rbj-eq',
       'true-peak',
       'lufs',
+      'lra',
       'elias-fano',
       'fingerprint',
       'delta-crdt',

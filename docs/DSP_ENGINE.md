@@ -7,7 +7,11 @@ gracefully.
 
 | Module | Responsibility |
 | --- | --- |
-| `src/lib/lufs.ts` | ITU-R BS.1770-4 K-weighting, gated integrated LUFS, 4× true peak, look-ahead true-peak limiter |
+| `src/lib/lufs.ts` | ITU-R BS.1770-4 K-weighting, gated integrated LUFS, short-term LUFS, EBU Tech 3342 LRA, 4× true peak, look-ahead true-peak limiter |
+| `src/lib/dsp/ambisonics.ts` | 3rd-order ACN/SN3D spherical harmonics, max-rE decoding, partitioned-FFT HRTF convolution, acoustic intensity |
+| `src/lib/dsp/spatialStage.ts` | HRTF panner, Woodworth ITD, ILD head shadow, Schroeder/Moorer reverb, mid/side width |
+| `src/lib/dsp/masteringChain.ts` | 6-band RBJ parametric EQ, analytic magnitude response, 4× oversampled true-peak limiter |
+| `src/lib/sync/listenAlong.ts` | Drift-locked listen clock, 16-byte Delta-CRDT packets, Kalman-ABR playlist prefetch |
 | `src/lib/dsp/kalmanAbr.ts` | Kalman-Bucy bandwidth tracker + Lyapunov drift-plus-penalty jitter buffer |
 | `src/lib/dsp/phaseLockedVocoder.ts` | Laroche-Dolson identity phase-locked vocoder, transient phase reset, FFT YIN core |
 | `src/lib/dsp/pitchKeyDetector.ts` | pYIN f0 tracking, Krumhansl-Schmuckler 24-key detection, tempo |
@@ -165,11 +169,29 @@ well inside the 15 ms budget.
 Telemetry uses HyperLogLog for unique listeners and a Count-Min Sketch for
 bitrate counters; both are mergeable across sessions.
 
+## Ambisonics, HRTF and loudness range
+
+`ambisonics.ts` encodes a mono source into 16 ACN/SN3D channels (3rd order) with
+`B_lm(t) = s(t)·Y_l^m(θ, φ)`, azimuth measured from front toward the right and
+elevation upward. A 24-point Fibonacci speaker set is decoded with max-rE
+weights `g_l = P_l(cos(137.9°/(N+1)))`; each virtual speaker is rendered through
+a synthetic spherical-head HRIR (Woodworth ITD, ILD head shadow, pinna
+reflection) and folded into one filter per ambisonic channel and ear.
+Convolution is uniform partitioned overlap-save: one forward FFT per input
+block, a frequency-domain multiply against every partition, and overlap-add
+reconstruction. Acoustic intensity recovers the dominant direction and a
+directivity ratio (1 = plane wave, 0 = diffuse).
+
+The loudness meter additionally reports EBU R128 short-term loudness (3 s
+window, 100 ms hop) and EBU Tech 3342 loudness range: short-term values are
+gated at -70 LUFS absolutely and -20 LU relative to the gated mean, and LRA is
+the 95th minus 10th percentile.
+
 ## Verification
 
 ```
 npx tsc --noEmit
-npx vitest run --reporter=dot --silent   # 299 tests across 42 files
+npx vitest run --reporter=dot --silent   # 385 tests across 48 files
 npm run build
 ```
 

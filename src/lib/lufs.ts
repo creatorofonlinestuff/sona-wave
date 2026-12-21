@@ -323,6 +323,102 @@ export function limitTruePeak(
   };
 }
 
+export interface ExtendedLoudnessStats extends LoudnessStats {
+  /** EBU R128 short-term loudness (3 s window), last available window. */
+  shortTermLufs: number;
+  shortTermMaxLufs: number;
+  momentaryMaxLufs: number;
+  /** EBU Tech 3342 loudness range in LU (10th–95th percentile, gated). */
+  loudnessRangeLu: number;
+}
+
+function percentile(sorted: number[], fraction: number): number {
+  if (sorted.length === 0) return -Infinity;
+  if (sorted.length === 1) return sorted[0];
+  const position = clamp(fraction, 0, 1) * (sorted.length - 1);
+  const low = Math.floor(position);
+  const high = Math.min(sorted.length - 1, low + 1);
+  const t = position - low;
+  return sorted[low] * (1 - t) + sorted[high] * t;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * ITU-R BS.1770-4 integrated loudness plus EBU R128 short-term loudness and
+ * EBU Tech 3342 loudness range. The short-term window is 3 s with a 100 ms hop;
+ * LRA is the 95th minus 10th percentile of the short-term values after the
+ * -70 LUFS absolute gate and the -20 LU relative gate.
+ */
+export function computeExtendedLoudness(
+  channels: Float32Array[],
+  sampleRate: number,
+  options: LoudnessOptions = {},
+): ExtendedLoudnessStats {
+  const base = computeLoudness(channels, sampleRate, options);
+  const usable = channels.filter((channel) => channel.length > 0);
+  if (usable.length === 0 || sampleRate <= 0) {
+    return {
+      ...base,
+      shortTermLufs: -Infinity,
+      shortTermMaxLufs: -Infinity,
+      momentaryMaxLufs: -Infinity,
+      loudnessRangeLu: 0,
+    };
+  }
+
+  const weights = usable.map((_, index) => options.channelWeights?.[index] ?? 1);
+  const weighted = usable.map((channel) => kWeight(channel, sampleRate));
+  const length = Math.max(...weighted.map((channel) => channel.length));
+  const step = Math.max(1, Math.round(0.1 * sampleRate));
+
+  const windowLoudness = (windowSeconds: number): number[] => {
+    const size = Math.max(1, Math.round(windowSeconds * sampleRate));
+    const values: number[] = [];
+    const push = (energy: number): void => {
+      const value = energyToLufs(energy);
+      values.push(value > -120 ? value : -Infinity);
+    };
+    if (length < size) {
+      push(blockEnergy(weighted, weights, 0, length));
+      return values;
+    }
+    for (let start = 0; start + size <= length; start += step) {
+      push(blockEnergy(weighted, weights, start, size));
+    }
+    return values;
+  };
+
+  const momentary = windowLoudness(0.4);
+  const shortTerm = windowLoudness(3);
+  const maxOf = (values: number[]): number => values.reduce((max, value) => Math.max(max, value), -Infinity);
+  const shortTermMax = maxOf(shortTerm);
+  const momentaryMax = maxOf(momentary);
+  const shortTermLufs = shortTerm.length > 0 ? shortTerm[shortTerm.length - 1] : -Infinity;
+
+  const absoluteGated = shortTerm.filter((value) => value > LUFS_ABSOLUTE_GATE);
+  let loudnessRange = 0;
+  if (absoluteGated.length > 0) {
+    const meanEnergy =
+      absoluteGated.reduce((sum, value) => sum + Math.pow(10, value / 10), 0) / absoluteGated.length;
+    const relativeGate = energyToLufs(meanEnergy) - 20;
+    const gated = absoluteGated.filter((value) => value > relativeGate).sort((a, b) => a - b);
+    if (gated.length > 0) {
+      loudnessRange = Math.max(0, percentile(gated, 0.95) - percentile(gated, 0.1));
+    }
+  }
+
+  return {
+    ...base,
+    shortTermLufs,
+    shortTermMaxLufs: shortTermMax,
+    momentaryMaxLufs: momentaryMax,
+    loudnessRangeLu: loudnessRange,
+  };
+}
+
 export function formatLufs(value: number): string {
   return Number.isFinite(value) ? value.toFixed(1) : '−∞';
 }

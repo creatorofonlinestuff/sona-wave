@@ -92,6 +92,8 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Gated integrated loudness | `L = −0.691 + 10 log10(Σ G_c z_c)`; −70 LUFS absolute gate, −10 LU relative gate | `src/lib/lufs.ts` |
 | True peak | 4× polyphase windowed-sinc interpolation, `20 log10 max|x↑|` | `src/lib/lufs.ts` |
 | Look-ahead limiter | sliding-minimum required gain, one-pole release, verified final trim | `src/lib/lufs.ts` |
+| Short-term loudness (EBU R128) | 3 s sliding K-weighted mean square, 100 ms hop | `src/lib/lufs.ts` |
+| Loudness range (EBU Tech 3342) | absolute −70 LUFS gate, −20 LU relative gate, `LRA = P95 − P10` of short-term values | `src/lib/lufs.ts` |
 | RBJ biquads | peaking/shelf/pass forms normalised by `a0` | `src/lib/dsp/masteringChain.ts` |
 | Analytic EQ response | `|H(e^{jω})| = |b0 + b1e^{−jω} + b2e^{−2jω}| / |1 + a1e^{−jω} + a2e^{−2jω}|` | `src/lib/dsp/masteringChain.ts` |
 | 4× true-peak limiter | polyphase interpolation → 4× gain computer → FIR decimation → verified trim | `src/lib/dsp/masteringChain.ts` |
@@ -106,6 +108,10 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Schroeder-Moorer reverb | 4 parallel damped feedback combs + 2 series allpasses, `g_i = 10^{−3n_i/(fs·RT60)}` | `src/lib/dsp/spatialStage.ts` |
 | Mid/side width | `L′ = M + wS`, `R′ = M − wS` | `src/lib/dsp/spatialStage.ts` |
 | HRTF panner | Web Audio `PannerNode` with `panningModel = 'HRTF'` | `src/lib/dsp/spatialStage.ts` |
+| Real spherical harmonics | `B_lm(t) = s(t)·Y_l^m(θ,φ)`; ACN order, SN3D, 3rd order = 16 channels | `src/lib/dsp/ambisonics.ts` |
+| max-rE decoding | `g_l = P_l(r_E)`, `r_E = cos(137.9°/(N+1))` | `src/lib/dsp/ambisonics.ts` |
+| Partitioned FFT HRTF convolution | UPOLS overlap-save: `Y = Σ_p X_{n−p}·H_p`, one forward FFT per input block, overlap-add reconstruction | `src/lib/dsp/ambisonics.ts` |
+| Acoustic intensity | `I = ⟨W·[X,Y,Z]⟩`, `directivity = 2|I| / Σ⟨C²⟩` (1 = plane wave, 0 = diffuse) | `src/lib/dsp/ambisonics.ts` |
 
 ## 8. Compression and identification
 
@@ -163,9 +169,9 @@ Source: `src/lib/songCreator.ts`. Every stage is listed below with its model.
 | Harmony | PPR, Camelot weight, Plomp-Levelt roughness, voice leading, neo-Riemannian tension |
 | Melody and rhythm | Markov walk, Euclidean rhythm, logistic map, golden canon, L-system |
 | Timbre | 22-Shruti tuning, additive partials, Karplus-Strong, identity phase-locked vocoder |
-| Space | ITD/ILD head model, Schroeder-Moorer reverb, mid/side width, HRTF panner |
+| Space | ITD/ILD head model, 3rd-order spherical harmonics, max-rE decoding, partitioned-FFT HRTF convolution, Schroeder-Moorer reverb, mid/side width, HRTF panner |
 | Mix | CQT, KL-NMF, soft stem masks, LUFS makeup |
-| Master | RBJ EQ, 4× oversampled true-peak limiter, BS.1770 meter |
+| Master | RBJ EQ, 4× oversampled true-peak limiter, BS.1770 meter, EBU R128 short-term, EBU Tech 3342 LRA |
 | Identity | Elias-Fano waveform, constellation fingerprint, TOHC matching |
 | Collaboration | Delta-CRDT room, NTP clock, PI drift controller |
 | Delivery | Kalman-Bucy ABR, Lyapunov DPP jitter buffer, HTTP Range cache, HLL/CMS telemetry |

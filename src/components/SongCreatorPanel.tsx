@@ -186,6 +186,7 @@ export function SongCreatorPanel({ className }: { className?: string }) {
               <Gauge size={10} /> {song.analysis.lufs.toFixed(1)} LUFS
             </Badge>
             <Badge variant="warm">{song.analysis.truePeakDbtp.toFixed(1)} dBTP</Badge>
+            <Badge variant="cool">{song.analysis.loudnessRangeLu.toFixed(1)} LU LRA</Badge>
             <Badge variant="outline">
               <Waves size={10} /> {song.analysis.waveformBytes} B waveform
             </Badge>
@@ -314,6 +315,16 @@ export function SongCreatorPanel({ className }: { className?: string }) {
               </CardHeader>
               <CardContent>
                 <div className="badge-row">
+                  <Badge variant="outline">ST {song.analysis.shortTermLufs.toFixed(1)} LUFS</Badge>
+                  <Badge variant="outline">LRA {song.analysis.loudnessRangeLu.toFixed(1)} LU</Badge>
+                  <Badge variant="accent">
+                    SH-{song.analysis.ambisonic.order} · {song.analysis.ambisonic.channels} ch ·{' '}
+                    {song.analysis.ambisonic.hrirTaps} tap HRIR
+                  </Badge>
+                  <Badge variant="cool">
+                    az {((song.analysis.ambisonic.azimuth * 180) / Math.PI).toFixed(0)}° · dir{' '}
+                    {(song.analysis.ambisonic.directivity * 100).toFixed(0)}%
+                  </Badge>
                   {Object.entries(song.analysis.stemGains).map(([label, gain]) => (
                     <Badge key={label} variant="cool">
                       {label} ×{gain.toFixed(2)}

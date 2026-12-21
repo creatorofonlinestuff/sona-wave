@@ -46,6 +46,11 @@ import {
 } from './mathMusic';
 import { karplusStrong } from './audio/karplus';
 import { phaseLockedPitchShift } from './dsp/phaseLockedVocoder';
+import {
+  decodeAmbisonicToBinaural,
+  encodeAmbisonic,
+  AMBISONIC_ORDER,
+} from './dsp/ambisonics';
 import { isolateStems, type ComponentProfile } from './dsp/cqtNmf';
 import { ChordTracker, type ChordSegment } from './dsp/chordTracker';
 import { chromaVector, detectKey, pYinTrack, type KeyEstimate } from './dsp/pitchKeyDetector';
@@ -68,7 +73,7 @@ import {
   renderBinaural,
   type RoomPresetId,
 } from './dsp/spatialStage';
-import { computeLoudness } from './lufs';
+import { computeExtendedLoudness } from './lufs';
 import { DriftLockedClock, ListenRoomState, encodeListenPacket } from './sync/listenAlong';
 import { StreamTelemetry } from './sync/sketches';
 import { clamp, hashString, mulberry32 } from './random';
@@ -130,8 +135,19 @@ export interface SongAnalysis {
   waveformBytes: number;
   waveformRatio: number;
   lufs: number;
+  shortTermLufs: number;
+  loudnessRangeLu: number;
   truePeakDbtp: number;
   limiterReductionDb: number;
+  ambisonic: {
+    order: number;
+    channels: number;
+    hrirTaps: number;
+    azimuth: number;
+    elevation: number;
+    directivity: number;
+    decoderGain: number;
+  };
   clockOffsetMs: number;
   roomPacketBytes: number;
   pprIterations: number;
@@ -626,17 +642,52 @@ interface SpatialBuses {
   bass: Float32Array;
   drums: Float32Array;
   length: number;
+  ambisonic: {
+    order: number;
+    channels: number;
+    hrirTaps: number;
+    azimuth: number;
+    elevation: number;
+    directivity: number;
+    decoderGain: number;
+  };
 }
 
 function spatialize(song: Omit<CreatorSong, 'analysis' | 'wav'>, buses: BusSet): SpatialBuses {
   const room = new SchroederReverb(song.mix.room, buses.sampleRate);
   const chords = room.process(buses.chords, buses.chords);
   const azimuth = MOODS[song.mood].azimuth;
-  const melody = renderBinaural(buses.melody, azimuth, 0.08, buses.sampleRate);
+  // 3rd-order SH encode, then partitioned-FFT HRTF decode with a shared FFT bank.
+  const encoded = encodeAmbisonic(buses.melody, azimuth, 0.08, AMBISONIC_ORDER);
+  const decoded = decodeAmbisonicToBinaural(encoded, {
+    order: AMBISONIC_ORDER,
+    sampleRate: buses.sampleRate,
+    speakerCount: 24,
+    hrirLength: 128,
+    blockSize: 256,
+  });
+  const melody = { left: decoded.left, right: decoded.right };
   const shimmerSource = phaseLockedPitchShift(buses.melody, 12, { frameSize: 1024, hop: 256 });
   const shimmer = renderBinaural(shimmerSource, -azimuth, 0.18, buses.sampleRate);
   const counter = renderBinaural(buses.counter, -azimuth * 0.7, 0, buses.sampleRate);
-  return { chords, melody, shimmer, counter, bass: buses.bass, drums: buses.drums, length: buses.length };
+  return {
+    chords,
+    melody,
+    shimmer,
+    counter,
+    bass: buses.bass,
+    drums: buses.drums,
+    length: buses.length,
+    ambisonic: {
+      order: decoded.order,
+      channels: decoded.channels,
+      hrirTaps: decoded.hrirTaps,
+      azimuth: decoded.direction.azimuth,
+      elevation: decoded.direction.elevation,
+      directivity: decoded.direction.directivity,
+      decoderGain: decoded.decoderGain,
+    },
+  };
 }
 
 interface BusGains {
@@ -704,11 +755,14 @@ const MODEL_USAGE: ModelUsage[] = [
   { id: 'cqt', label: 'Constant-Q transform', source: 'src/lib/dsp/cqtNmf.ts', role: 'Stem analysis front end' },
   { id: 'kl-nmf', label: 'KL-NMF', source: 'src/lib/dsp/cqtNmf.ts', role: 'Stem-aware bus gains' },
   { id: 'hrtf', label: 'HRTF / ITD / ILD', source: 'src/lib/dsp/spatialStage.ts', role: 'Binaural melody placement' },
+  { id: 'spherical-harmonics', label: '3rd-order spherical harmonics', source: 'src/lib/dsp/ambisonics.ts', role: '16-channel ACN ambisonic encoding' },
+  { id: 'hrtf-partitioned', label: 'Partitioned-FFT HRTF convolution', source: 'src/lib/dsp/ambisonics.ts', role: 'Binaural ambisonic decoding' },
   { id: 'schroeder', label: 'Schroeder-Moorer reverb', source: 'src/lib/dsp/spatialStage.ts', role: 'Room tail' },
   { id: 'mid-side', label: 'Mid/side width', source: 'src/lib/dsp/spatialStage.ts', role: 'Stereo master width' },
   { id: 'rbj-eq', label: 'RBJ mastering EQ', source: 'src/lib/dsp/masteringChain.ts', role: '6-band master tone' },
   { id: 'true-peak', label: '4× true-peak limiter', source: 'src/lib/dsp/masteringChain.ts', role: '−1 dBTP brickwall' },
   { id: 'lufs', label: 'ITU-R BS.1770', source: 'src/lib/lufs.ts', role: 'Integrated loudness' },
+  { id: 'lra', label: 'EBU R128 short-term + LRA', source: 'src/lib/lufs.ts', role: 'Loudness range metering' },
   { id: 'elias-fano', label: 'Elias-Fano waveform', source: 'src/lib/dsp/eliasWaveform.ts', role: 'Compact waveform container' },
   { id: 'fingerprint', label: 'Constellation fingerprint', source: 'src/lib/dsp/audioFingerprint.ts', role: 'Clip identity' },
   { id: 'tohc', label: 'Time-offset histogram', source: 'src/lib/dsp/audioFingerprint.ts', role: 'Identity confidence' },
@@ -814,7 +868,7 @@ export function createSong(options: SongCreatorOptions): CreatorSong {
   const right = limited.channels[1] ?? limited.channels[0] ?? new Float32Array(0);
   const mono = mixToMono(left, right);
 
-  const loudness = computeLoudness([left, right], sampleRate);
+  const loudness = computeExtendedLoudness([left, right], sampleRate);
   const packed = compressWaveform(mono, { buckets: 192 });
   const query = fingerprint(mono.subarray(0, Math.min(mono.length, sampleRate * 3)), sampleRate, {
     maxHashes: 180,
@@ -905,8 +959,11 @@ export function createSong(options: SongCreatorOptions): CreatorSong {
     waveformBytes: packed.bytes.length,
     waveformRatio: compressionRatio(packed),
     lufs: loudness.integratedLufs,
+    shortTermLufs: loudness.shortTermLufs,
+    loudnessRangeLu: loudness.loudnessRangeLu,
     truePeakDbtp: limited.truePeakDbtp,
     limiterReductionDb: limited.maxReductionDb,
+    ambisonic: spatial.ambisonic,
     clockOffsetMs: clock.state.offsetMs,
     roomPacketBytes,
     pprIterations: harmony.iterations,
