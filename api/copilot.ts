@@ -399,7 +399,11 @@ export async function handleCopilotRequest(
     100,
     30_000,
   );
-  const perProviderMs = clamp(deps.perProviderMs ?? 3200, 50, totalBudgetMs);
+  const perProviderMs = clamp(
+    deps.perProviderMs ?? Math.min(4800, totalBudgetMs),
+    50,
+    totalBudgetMs,
+  );
   const attempts: ProviderAttempt[] = [];
 
   for (const provider of order) {
