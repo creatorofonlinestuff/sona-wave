@@ -14,14 +14,15 @@ SonaWave runs entirely in the browser with the native Web Audio API and Canvas. 
 
 | Area | What you get |
 | --- | --- |
-| **Harmony & raga** | Western modes (Major, Dorian, Mixolydian, Harmonic Minor, Natural Minor, Melodic Minor, Lydian) and Indian ragas (Yaman, Bhairav, Kafi, Bhairavi, Charukeshi, Kirwani), 12-TET and 22-Shruti just-intonation telemetry, Z12 pitch-class algebra, Thaat / Melakarta identification, interval-class vectors, voice-led progressions, Swara labels and a harmonic tension arc. |
-| **Synth** | Polyphonic dual-oscillator voice tuned from the 22-Shruti ratio table in JI mode, 16 Fourier harmonic drawbars, ADSR, resonant low/high-pass filter, chorus and algorithmic reverb, plus a two-octave playable keyboard with note, Swara and QWERTY labels. |
+| **Harmony & raga** | Western modes (Major, Dorian, Mixolydian, Harmonic Minor, Natural Minor, Melodic Minor, Lydian) and Indian ragas (Yaman, Bhairav, Kafi, Bhairavi, Charukeshi, Kirwani), 12-TET and 22-Shruti just-intonation telemetry, Z12 pitch-class algebra, Thaat / Melakarta identification, interval-class vectors, voice-led progressions, Swara labels and a harmonic tension arc. The Raga × Roman workbench adds all 72 Melakarta janaka graphs, janya derivatives, Tonnetz geodesics and a weighted-Jaccard raga-chord score. |
+| **Synth** | Polyphonic dual-oscillator voice tuned from the 22-Shruti ratio table in JI mode, 16 Fourier harmonic drawbars, ADSR, resonant low/high-pass filter, chorus and algorithmic reverb, plus a two-octave playable keyboard with note, Swara, scale-degree and QWERTY labels. |
 | **Sequencer** | 16-step drum, bass, chord and melody lanes that are all click-editable with pitch nudge, velocity and gate controls, procedural kick/snare/hat/tabla, swing, tempo and six genre presets. Sample-accurate lookahead scheduling keeps every track locked to the Web Audio clock. |
-| **Instruments** | Two-octave piano with sustain and record-to-sequencer, a 24-fret Karplus-Strong guitar with alternate tunings, chord voicing search and 18 ms strum rake, and a 12-pad drum/tabla surface with Teental, Jhaptal, Rupak and Keherwa cycles. |
-| **Palette Studio** | Five curated musician palettes plus an OKLCH AI palette synthesizer and "Sync to music"; every colour is WCAG contrast-clamped and applied through semantic CSS variables. |
-| **Music Check & IT** | Harmonic/voice-leading audit, singability, LUFS/true peak/phase/crest/spectral-balance advice, plus Web Audio/MIDI/storage/API diagnostics with a one-click repair. |
-| **Discovery** | MusicBrainz artist lookup, Web MIDI hardware input and a Z12 chord/scale encyclopedia. |
-| **Identity** | A phase-modulated harmonic logo, an opt-in ambient tanpura bed (-36 to -18 dB with automatic ducking) and toggleable UI chimes. |
+| **Instruments** | Two-octave piano with sustain and record-to-sequencer, a 24-fret Karplus-Strong guitar with alternate tunings, chord voicing search and 18 ms strum rake, and a 12-pad drum/tabla surface with Teental, Jhaptal, Rupak and Keherwa cycles. Piano keys and frets overlay swaras, degrees and chord tones; the guitar supports fret-bend *meend*. |
+| **Theory workbench** | Animated SVG Lissajous identity, 72 Melakarta + janya + Western raga selector, arohana/avarohana/vadi/samvadi/pakad graph, 22-Shruti readout, Bjorklund tala sequencer with sam/tali/khali, and live vivadi / parallel-perfect / leap diagnostics with one-click fixes. |
+| **Palette Studio** | Five curated musician palettes plus an OKLCH AI palette synthesizer, an audio-feature driver (centroid → hue, RMS → chroma, consonance → lightness spread), a saved-palette library and "Sync to music"; every colour is WCAG AA verified and applied through semantic CSS variables. |
+| **Music Check & IT** | Harmonic/voice-leading audit, singability, LUFS/true peak/phase/crest/spectral-balance advice, live vivadi/parallel/leap/tuning-drift/timing-jitter checks, plus Web Audio/MIDI/storage/API diagnostics with a one-click repair. |
+| **Discovery** | A typed MusicBrainz / TheAudioDB / Freesound adapter with deterministic local artists, synthesized sample buffers and zero broken requests when offline or CORS-blocked, Web MIDI hardware input and a Z12 chord/scale encyclopedia. |
+| **Identity** | A phase-modulated harmonic logo, an animated SVG Lissajous mark that tracks tempo and interval ratio, an opt-in ambient tanpura bed (-36 to -18 dB with automatic ducking) and toggleable UI chimes. |
 | **Provenance & vault** | Keyed spread-spectrum audio watermarking (ChaCha20 + HMAC-SHA3-256 pseudo-noise), C2PA-style manifests dual-signed with Ed25519 and ML-DSA-65, and passphrase-sealed project vaults (Argon2id → AES-256-GCM + ChaCha20-Poly1305). Details in [CRYPTO_SPEC.md](docs/CRYPTO_SPEC.md). |
 | **Math Music Maker** | Procedural motifs from a Markov transition matrix, Euclidean rhythms, the logistic map, an L-system grammar and golden-ratio / Fibonacci spacing - each with a "How this is calculated" breakdown. |
 | **AI co-producer** | A deterministic music-theory engine turns a mood prompt into a four-part arrangement with humanised timing and velocity. The critic suggests secondary dominants, tritone substitutions and modal interchange with A/B auditioning. |
@@ -51,10 +52,13 @@ npm run dev
 Open the printed local URL. Audio starts on your first interaction, as browsers require.
 
 ```bash
-npm run typecheck   # tsc --noEmit
+npm run lint        # tsc --noEmit
+npm run typecheck   # alias of lint
 npm test            # Vitest + jsdom
 npm run build       # typecheck + production bundle
 npm run preview     # serve the production build
+npm run verify:ui   # Playwright (system Edge) at 1440x900 and 390x844
+npm run visual      # responsive screenshot audit into docs/visual-audit
 ```
 
 ## Keyboard
@@ -89,17 +93,31 @@ Chord tones glow amber on the keyboard while a chord or the sequencer plays.
 | **Base64URL session snapshots** | Shareable progression / tuning / palette links |
 | **Chroma + Krumhansl profiles** | Key detection for dropped audio |
 | **Onset autocorrelation + tempo prior** | Tempo estimation for dropped audio |
+| **Tenney harmonic distance** `HD(p/q) = log2(pq)` | Just-intonation complexity in the theory bench |
+| **5-limit monzos** `r = 2^a 3^b 5^c` | JI lattice coordinates, exact cent conversion |
+| **Melakarta combinatorics** `scale = [0, RG, M, 7, DN]` | All 72 janaka ragas from one generator |
+| **Tonnetz geodesics** BFS over `{+7, +4}` | Shortest harmonic path between pitch classes |
+| **Weighted Jaccard + interval cosine** | Raga-chord compatibility score |
+| **STFT + Parseval** `Σ|x[n]|² = (1/N)Σ|X[k]|²` | Spectral centroid, flux, HNR, chromagrams |
+| **Inharmonic piano** `f_n = n f0 √(1 + B n²)` | Additive piano partials |
+| **All-pass fractional delay** `H(z) = (η + z⁻¹)/(1 + η z⁻¹)` | Waveguide tuning for Karplus-Strong |
+| **Bjorklund grouping** | Maximally even Euclidean rhythms and tala gates |
+| **OKLCH feature mapping** `θ(centroid), C(RMS), L(consonance)` | Audio-adaptive palettes, WCAG AA clamped |
 
-Every insight is written in plain language first; the equations live in an optional disclosure.
+Every insight is written in plain language first; the equations live in an optional disclosure. The full derivations and invariants for the newer music-math layer are in [docs/MUSIC_MATH.md](docs/MUSIC_MATH.md).
 
 ## Architecture
 
 ```
 src/
   components/          studio panels, keyboard, visualizers, palette, MathLab
+    studio/            Raga x Roman workbench, harmonic Lissajous identity
   lib/
     harmony.ts         scales, ragas, chords, Neo-Riemannian, voice leading, roughness
     tuning.ts          Z12 algebra, 22-Shruti table, Swara/Thaat/Melakarta mapping
+    musicMath/         pitch algebra, raga graph, STFT, procedural synth, tala, live check
+    theme/             adaptive OKLCH palettes and persistence
+    musicApi.ts        typed MusicBrainz / TheAudioDB / Freesound adapter with offline fallback
     palette.ts         OKLCH synthesis, curated palettes, WCAG contrast clamping
     guitar.ts          tunings, fretboard model and chord-voicing search
     producer.ts        mood-to-arrangement composer, helpers and MIDI track builder
@@ -130,6 +148,7 @@ src/
 api/
   go/                  Vercel Go harmony and psychoacoustics functions
   py/                  Vercel Python AI producer
+e2e/                   Playwright studio checks at 1440x900 and 390x844
 ```
 
 The TypeScript engine is the source of truth. The Go and Python functions are optional accelerators, and every endpoint has a local fallback so the studio never blocks on the network.
@@ -182,6 +201,12 @@ The suite covers the pure engines rather than snapshots:
 - Song timeline duration/MIDI offsets, tempo maps and share-link round-trips
 - Spread-spectrum watermark detection, Ed25519/ML-DSA-65 manifests and vault round-trips
 - Safe-store corruption recovery, schema migration and multi-version migration chains
+- 72 Melakarta graph validity, Roman numeral / secondary-dominant invariants and the Tonnetz metric
+- STFT Parseval conservation, sub-bin pitch tracking, HNR separation and 12/22-bin chromagrams
+- Karplus-Strong waveguide tuning/decay, all-pass energy preservation, inharmonic piano and tanpura spectra
+- Bjorklund maximal-evenness across every `E(k, n)` up to 24 steps, tala accent vectors and polyrhythm grids
+- WCAG AA contrast across prompt- and audio-generated OKLCH palettes, plus saved-palette persistence
+- Live Check vivadi, parallel-perfect, leap, tuning-drift and timing-jitter diagnostics
 - Adaptive UI: theme switching, mode morphing, palette shortcuts, sequencer editing
 
 ```bash

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, RotateCcw, Sparkles } from 'lucide-react';
 import { Chord, NOTE_NAMES } from '../lib/harmony';
 import { GUITAR_TUNINGS, findChordVoicing, noteAtFret } from '../lib/guitar';
 import { TuningConfig, centsDeviation, swaraForPc } from '../lib/tuning';
+import { degreeLabelForPc } from '../lib/musicMath/pitchAlgebra';
 import { Badge, Slider } from './kit';
 
 const FRETS = 24;
@@ -14,6 +15,7 @@ export function GuitarPanel({
   chord,
   rootMidi,
   tuningConfig,
+  scaleIntervals,
   onVoicingChange,
   onStrum,
 }: {
@@ -21,6 +23,7 @@ export function GuitarPanel({
   chord: Chord | null;
   rootMidi: number;
   tuningConfig: TuningConfig;
+  scaleIntervals?: number[];
   onVoicingChange?: (notes: number[]) => void;
   onStrum: (
     notes: Array<{ midi: number; cents: number }>,
@@ -229,6 +232,9 @@ export function GuitarPanel({
                   const inChord = chordPcs.includes(pc);
                   const active = frets[stringIndex] === fret;
                   const isRoot = inChord && pc === rootPc;
+                  const inScale = scaleIntervals
+                    ? scaleIntervals.some((interval) => ((rootPc + interval) % 12) === pc)
+                    : true;
                   return (
                     <button
                       key={fret}
@@ -238,6 +244,7 @@ export function GuitarPanel({
                         active ? 'is-active' : '',
                         inChord ? 'is-chord-tone' : '',
                         isRoot ? 'is-root' : '',
+                        inScale ? 'is-in-scale' : '',
                         fret === 0 ? 'is-open' : '',
                         MARKERS.has(fret) ? 'is-marker' : '',
                         DOUBLE_MARKERS.has(fret) ? 'is-double-marker' : '',
@@ -246,7 +253,7 @@ export function GuitarPanel({
                         .join(' ')}
                       onClick={() => pluck(stringIndex, fret)}
                       aria-label={`Play ${noteAtFret(tuning, stringIndex, fret)} on ${tuning.labels[stringIndex]} fret ${fret}`}
-                      title={`${noteAtFret(tuning, stringIndex, fret)} · fret ${fret} · ${swaraForPc(midi - rootMidi)}`}
+                      title={`${noteAtFret(tuning, stringIndex, fret)} · fret ${fret} · ${swaraForPc(midi - rootMidi)} · degree ${degreeLabelForPc(midi - rootMidi)}`}
                     >
                       <span className="fret-note">{NOTE_NAMES[pc]}</span>
                       {inChord ? <span className="fret-dot" aria-hidden="true" /> : null}

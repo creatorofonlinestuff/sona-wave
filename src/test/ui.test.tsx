@@ -82,6 +82,17 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('heading', { name: /Guitar & Fretboard/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Drum & Tala Pads/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Music Library & Hardware/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Raga × Roman Lattice/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Send tabla pattern/i })).toBeInTheDocument();
+  });
+
+  it('saves an AI palette from the palette studio library', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Open palette studio/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Synthesize$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save to library/i }));
+    expect(screen.getByText(/Saved palettes · 1/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete .*Rainy Tokyo Jazz Club/i })).toBeInTheDocument();
   });
 
   it('applies a curated palette from the palette studio', () => {

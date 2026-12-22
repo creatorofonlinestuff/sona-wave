@@ -54,6 +54,7 @@ export function Keyboard({
   swaraLabels,
   centsDeviations,
   showSwara,
+  degreeLabels,
   onNoteOn,
   onNoteOff,
   enabled = true,
@@ -63,6 +64,7 @@ export function Keyboard({
   swaraLabels?: Map<number, string>;
   centsDeviations?: Map<number, number>;
   showSwara?: boolean;
+  degreeLabels?: Map<number, string>;
   onNoteOn: (midi: number, velocity?: number) => void;
   onNoteOff: (midi: number) => void;
   enabled?: boolean;
@@ -158,6 +160,7 @@ export function Keyboard({
           >
             <span className="key-note">{noteLabel(midi)}</span>
             {showSwara ? <span className="key-swara">{swaraLabels?.get(midi)}</span> : null}
+            {degreeLabels?.get(midi) ? <span className="key-degree">{degreeLabels.get(midi)}</span> : null}
             <span className="key-shortcut">{keyLabelFor(midi)}</span>
             {chordTones?.has(midi) && Math.abs(centsDeviations?.get(midi) ?? 0) >= 1 ? (
               <span className="key-cents">{centsLabel(centsDeviations?.get(midi) ?? 0)}</span>
@@ -182,6 +185,7 @@ export function Keyboard({
           >
             <span className="key-note">{NOTE_LABELS[midi % 12]}</span>
             {showSwara ? <span className="key-swara">{swaraLabels?.get(midi)}</span> : null}
+            {degreeLabels?.get(midi) ? <span className="key-degree">{degreeLabels.get(midi)}</span> : null}
             <span className="key-shortcut">{keyLabelFor(midi)}</span>
             {chordTones?.has(midi) && Math.abs(centsDeviations?.get(midi) ?? 0) >= 1 ? (
               <span className="key-cents">{centsLabel(centsDeviations?.get(midi) ?? 0)}</span>

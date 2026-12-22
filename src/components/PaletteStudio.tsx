@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Check, RefreshCw, Sparkles, AudioLines } from 'lucide-react';
-import { CURATED_PALETTES, StudioPalette, synthesizePalette } from '../lib/palette';
+import { AudioLines, Check, RefreshCw, Save, Sparkles, Trash2 } from 'lucide-react';
+import { CURATED_PALETTES, StudioPalette } from '../lib/palette';
+import {
+  adaptivePaletteFromAudio,
+  adaptivePaletteFromPrompt,
+  deleteSavedPalette,
+  loadSavedPalettes,
+  savePalette,
+  type AudioPaletteFeatures,
+  type SavedPalette,
+} from '../lib/theme/adaptivePalette';
 import {
   Sheet,
   SheetBody,
@@ -10,6 +19,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from './kit';
+import { Slider } from './ui';
 
 const SWATCH_KEYS = [
   '--bg-canvas',
@@ -20,6 +30,22 @@ const SWATCH_KEYS = [
   '--accent-cool',
   '--text-primary',
 ];
+
+const DEFAULT_FEATURES: AudioPaletteFeatures = {
+  spectralCentroid: 1200,
+  rms: 0.25,
+  consonance: 0.6,
+};
+
+function SwatchStrip({ palette }: { palette: StudioPalette }) {
+  return (
+    <span className="swatch-dots" aria-hidden="true">
+      {SWATCH_KEYS.slice(0, 5).map((key) => (
+        <i key={key} style={{ background: palette.tokens[key] }} />
+      ))}
+    </span>
+  );
+}
 
 export function PaletteStudio({
   open,
@@ -42,10 +68,15 @@ export function PaletteStudio({
 }) {
   const [prompt, setPrompt] = useState('Rainy Tokyo Jazz Club');
   const [preview, setPreview] = useState<StudioPalette | null>(null);
+  const [features, setFeatures] = useState<AudioPaletteFeatures>(DEFAULT_FEATURES);
+  const [saved, setSaved] = useState<SavedPalette[]>(() => loadSavedPalettes());
 
   useEffect(() => {
     if (!open) setPreview(null);
   }, [open]);
+
+  const updateFeature = (patch: Partial<AudioPaletteFeatures>) =>
+    setFeatures((previous) => ({ ...previous, ...patch }));
 
   return (
     <Sheet
@@ -59,8 +90,8 @@ export function PaletteStudio({
           <span className="eyebrow">Hyper-adaptive surfaces</span>
           <SheetTitle>Palette Studio</SheetTitle>
           <SheetDescription>
-            Curated musician palettes or an AI-synthesized OKLCH mood - applied live to every
-            surface.
+            Curated musician palettes, AI-synthesized OKLCH moods, or a palette driven by live
+            spectral features - every result verified at WCAG AA.
           </SheetDescription>
         </SheetHeader>
 
@@ -75,11 +106,7 @@ export function PaletteStudio({
                 aria-pressed={palette.id === activeId}
                 onClick={() => onApply(palette)}
               >
-                <span className="swatch-dots" aria-hidden="true">
-                  {SWATCH_KEYS.slice(0, 5).map((key) => (
-                    <i key={key} style={{ background: palette.tokens[key] }} />
-                  ))}
-                </span>
+                <SwatchStrip palette={palette} />
                 <strong>{palette.name}</strong>
                 <small>{palette.description}</small>
               </button>
@@ -97,7 +124,7 @@ export function PaletteStudio({
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
-                  setPreview(synthesizePalette(prompt));
+                  setPreview(adaptivePaletteFromPrompt(prompt));
                 }
               }}
               placeholder="Rainy Tokyo jazz club, Bhairav dawn, 1970s Moog lab…"
@@ -106,7 +133,7 @@ export function PaletteStudio({
             <button
               type="button"
               className="btn btn-soft"
-              onClick={() => setPreview(synthesizePalette(prompt))}
+              onClick={() => setPreview(adaptivePaletteFromPrompt(prompt))}
             >
               <Sparkles size={13} />
               Synthesize
@@ -119,6 +146,50 @@ export function PaletteStudio({
             >
               <AudioLines size={13} />
               Sync to music
+            </button>
+          </div>
+
+          <p className="section-label">Audio-feature palette</p>
+          <p className="hint">
+            centroid → hue θ · RMS → chroma C · consonance → lightness spread L
+          </p>
+          <div className="control-grid">
+            <Slider
+              label="Spectral centroid"
+              value={features.spectralCentroid}
+              min={80}
+              max={8000}
+              step={10}
+              onChange={(value) => updateFeature({ spectralCentroid: value })}
+              format={(value) => `${Math.round(value)} Hz`}
+            />
+            <Slider
+              label="RMS energy"
+              value={features.rms}
+              min={0.01}
+              max={1}
+              step={0.01}
+              onChange={(value) => updateFeature({ rms: value })}
+              format={(value) => `${Math.round(value * 100)}%`}
+            />
+            <Slider
+              label="Consonance"
+              value={features.consonance}
+              min={0}
+              max={1}
+              step={0.01}
+              onChange={(value) => updateFeature({ consonance: value })}
+              format={(value) => `${Math.round(value * 100)}%`}
+            />
+          </div>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setPreview(adaptivePaletteFromAudio(features))}
+            >
+              <AudioLines size={12} />
+              Generate from audio features
             </button>
           </div>
 
@@ -135,14 +206,57 @@ export function PaletteStudio({
               </div>
               <div className="palette-preview-meta">
                 <strong>{preview.name}</strong>
-                <span>{preview.mode} · WCAG clamped</span>
+                <span>{preview.mode} · WCAG AA verified</span>
               </div>
               <p className="hint">{preview.description}</p>
-              <button type="button" className="btn btn-primary" onClick={() => onApply(preview)}>
-                <Check size={13} />
-                Apply palette
-              </button>
+              <div className="btn-row">
+                <button type="button" className="btn btn-primary" onClick={() => onApply(preview)}>
+                  <Check size={13} />
+                  Apply palette
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setSaved(savePalette(preview, 'prompt'))}
+                >
+                  <Save size={12} />
+                  Save to library
+                </button>
+              </div>
             </div>
+          ) : null}
+
+          {saved.length > 0 ? (
+            <>
+              <hr className="divider" />
+              <p className="section-label">Saved palettes · {saved.length}</p>
+              <div className="saved-palette-list">
+                {saved.map((palette) => (
+                  <div className="saved-palette" key={palette.id}>
+                    <button
+                      type="button"
+                      className={`palette-swatch${palette.id === activeId ? ' is-active' : ''}`}
+                      onClick={() => onApply(palette)}
+                    >
+                      <SwatchStrip palette={palette} />
+                      <strong>{palette.name}</strong>
+                      <small>
+                        {palette.mode} · {palette.source}
+                      </small>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Delete ${palette.name}`}
+                      title="Delete saved palette"
+                      onClick={() => setSaved(deleteSavedPalette(palette.id))}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : null}
         </SheetBody>
 

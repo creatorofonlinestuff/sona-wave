@@ -8,14 +8,7 @@ import {
   scaleMatches,
 } from '../lib/tuning';
 import { Icon } from './Icon';
-
-interface MusicBrainzArtist {
-  id: string;
-  name: string;
-  country?: string;
-  disambiguation?: string;
-  tags?: Array<{ name: string }>;
-}
+import { MusicArtist, resolveMusicSearch } from '../lib/musicApi';
 
 type MidiMessageEvent = { data: Uint8Array };
 type MidiInputLike = {
@@ -40,7 +33,7 @@ export function DiscoveryPanel({
   onMidiNoteOff: (midi: number) => void;
 }) {
   const [query, setQuery] = useState('Raag Yaman');
-  const [results, setResults] = useState<MusicBrainzArtist[]>([]);
+  const [results, setResults] = useState<MusicArtist[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
   const [midiState, setMidiState] = useState<'idle' | 'connected' | 'unsupported' | 'error'>('idle');
   const [midiDevices, setMidiDevices] = useState<string[]>([]);
@@ -62,25 +55,11 @@ export function DiscoveryPanel({
     };
   }, []);
 
-  const searchMusicBrainz = async () => {
+  const searchLibrary = async () => {
     setStatus('loading');
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 3500);
-    try {
-      const response = await fetch(
-        `https://musicbrainz.org/ws/2/artist?query=${encodeURIComponent(query)}&fmt=json&limit=5`,
-        { signal: controller.signal, headers: { Accept: 'application/json' } },
-      );
-      if (!response.ok) throw new Error(`MusicBrainz responded ${response.status}`);
-      const data = (await response.json()) as { artists?: MusicBrainzArtist[] };
-      setResults(data.artists ?? []);
-      setStatus('ok');
-    } catch {
-      setResults([]);
-      setStatus('error');
-    } finally {
-      window.clearTimeout(timer);
-    }
+    const result = await resolveMusicSearch(query);
+    setResults(result.artists);
+    setStatus(result.source === 'remote' ? 'ok' : 'error');
   };
 
   const connectMidi = async () => {
@@ -125,13 +104,13 @@ export function DiscoveryPanel({
 
       <div className="discovery-section">
         <p className="section-label">
-          <Icon name="music" size={12} /> MusicBrainz lookup
+          <Icon name="music" size={12} /> Open music library · MusicBrainz / TheAudioDB / Freesound
         </p>
         <form
           className="vibe-form"
           onSubmit={(event) => {
             event.preventDefault();
-            void searchMusicBrainz();
+            void searchLibrary();
           }}
         >
           <input
@@ -139,7 +118,7 @@ export function DiscoveryPanel({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Artist, composer or ensemble…"
-            aria-label="Search MusicBrainz"
+            aria-label="Search music library"
           />
           <button type="submit" className="btn btn-soft btn-sm" disabled={status === 'loading'}>
             <Icon name="activity" size={12} />
@@ -148,18 +127,25 @@ export function DiscoveryPanel({
         </form>
         {status === 'error' ? (
           <p className="hint">
-            MusicBrainz is unreachable (offline or CORS-blocked). The local theory library below
-            still works.
+            The remote library is unreachable (offline, CORS or a missing key). Deterministic local
+            artists and synthesized samples are shown instead - zero broken requests.
           </p>
         ) : null}
         {results.length > 0 ? (
           <ul className="mb-results">
             {results.map((artist) => (
               <li key={artist.id}>
-                <a href={`https://musicbrainz.org/artist/${artist.id}`} target="_blank" rel="noreferrer">
-                  <strong>{artist.name}</strong>
-                  <Icon name="arrowUpRight" size={11} />
-                </a>
+                {artist.source === 'musicbrainz' ? (
+                  <a href={`https://musicbrainz.org/artist/${artist.id}`} target="_blank" rel="noreferrer">
+                    <strong>{artist.name}</strong>
+                    <Icon name="arrowUpRight" size={11} />
+                  </a>
+                ) : (
+                  <span className="mb-result-local">
+                    <strong>{artist.name}</strong>
+                    <span className="tag">{artist.source ?? 'local'}</span>
+                  </span>
+                )}
                 <span>
                   {[artist.country, artist.disambiguation, artist.tags?.map((tag) => tag.name).slice(0, 3).join(' · ')]
                     .filter(Boolean)

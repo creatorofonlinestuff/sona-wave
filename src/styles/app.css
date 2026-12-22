@@ -5000,3 +5000,385 @@ input[type='range']:active::-webkit-slider-thumb {
   font-size: var(--text-sm);
   line-height: 1.55;
 }
+/* --- Music-math workbench, raga graph, tala lattice, identity --- */
+
+.key-degree {
+  font-size: 6.5px;
+  letter-spacing: 0.01em;
+  color: var(--accent-cool);
+  opacity: 0.9;
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+  line-height: 1.05;
+}
+
+.fret-cell.is-in-scale .fret-note {
+  color: var(--text-primary);
+}
+
+.fret-cell:not(.is-in-scale) .fret-note {
+  opacity: 0.45;
+}
+
+.theory-card {
+  overflow: hidden;
+}
+
+.theory-head {
+  align-items: flex-start;
+}
+
+.theory-head-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.harmonic-lissajous {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.harmonic-lissajous svg {
+  display: block;
+}
+
+.lissajous-ring {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-width: 0.8;
+  stroke-dasharray: 2 4;
+}
+
+.lissajous-curve {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.lissajous-shadow {
+  fill: none;
+  stroke: var(--accent-warm);
+  stroke-width: 0.8;
+  opacity: 0.55;
+}
+
+.lissajous-core {
+  fill: var(--accent-warm);
+}
+
+.harmonic-lissajous-label {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.theory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.theory-graph-block,
+.theory-score-block,
+.theory-shruti-block,
+.theory-tala-block,
+.theory-live-block {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.theory-graph-block {
+  grid-row: span 2;
+}
+
+.raga-graph {
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 1;
+  align-self: center;
+}
+
+.raga-ring {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-dasharray: 2 4;
+}
+
+.raga-edge {
+  stroke: var(--accent-primary);
+  opacity: 0.42;
+}
+
+.raga-edge--avarohana {
+  stroke: var(--accent-cool);
+  stroke-dasharray: 3 3;
+}
+
+.raga-edge--both {
+  stroke: var(--accent-warm);
+  opacity: 0.75;
+}
+
+.raga-edge--pakad {
+  opacity: 0.95;
+}
+
+.raga-node circle {
+  fill: var(--bg-canvas);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.raga-node text {
+  font-size: 7px;
+  text-anchor: middle;
+  fill: var(--text-secondary);
+  font-family: var(--font-mono);
+  pointer-events: none;
+}
+
+.raga-node--vadi circle {
+  fill: var(--accent-primary);
+  stroke: var(--accent-primary);
+}
+
+.raga-node--vadi text {
+  fill: var(--on-accent);
+}
+
+.raga-node--samvadi circle {
+  fill: var(--accent-warm);
+  stroke: var(--accent-warm);
+}
+
+.raga-node--samvadi text {
+  fill: var(--on-accent);
+}
+
+.theory-graph-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.theory-score {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.theory-score-value {
+  font-family: var(--font-serif);
+  font-size: 34px;
+  line-height: 1;
+}
+
+.theory-score-label {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+}
+
+.theory-score-bar {
+  height: 6px;
+  background: var(--bg-inset);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.theory-score-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-warm));
+}
+
+.theory-rank-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.theory-rank-list button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.theory-rank-list button:hover {
+  background: var(--bg-inset);
+}
+
+.theory-table-wrap {
+  overflow-x: auto;
+}
+
+.theory-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+}
+
+.theory-table th {
+  text-align: left;
+  color: var(--text-tertiary);
+  font-weight: 600;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.theory-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.theory-table .is-warn {
+  color: var(--meter-warn);
+}
+
+.theory-tala-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.tala-grid {
+  display: grid;
+  gap: 2px;
+}
+
+.tala-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  border-radius: 5px;
+  background: var(--bg-inset);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-tertiary);
+  border: 1px solid transparent;
+}
+
+.tala-cell.is-hit {
+  color: var(--on-accent);
+  background: var(--accent-primary);
+}
+
+.tala-cell.is-sam {
+  border-color: var(--accent-warm);
+  box-shadow: inset 0 0 0 1px var(--accent-warm);
+}
+
+.tala-cell.is-khali {
+  border-style: dashed;
+}
+
+.tala-cell.is-tali {
+  border-color: var(--border-strong);
+}
+
+.theory-live-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+.theory-live-head .section-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+
+.theory-live-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.theory-live-list .diag-card {
+  padding: 8px;
+}
+
+.theory-phrase-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 920px) {
+  .theory-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .theory-graph-block {
+    grid-row: auto;
+  }
+
+  .theory-tala-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .theory-head-main {
+    align-items: flex-start;
+  }
+
+  .keyboard .key-degree {
+    display: none;
+  }
+}
+
+.saved-palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saved-palette {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.saved-palette .palette-swatch {
+  flex: 1;
+}
+
+.saved-palette .icon-btn {
+  align-self: center;
+}

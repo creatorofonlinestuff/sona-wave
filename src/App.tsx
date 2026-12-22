@@ -104,6 +104,9 @@ import { SynthPanel } from './components/SynthPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { StudioMode, Theme } from './components/ui';
 import { Icon } from './components/Icon';
+import { TheoryWorkbench } from './components/studio/TheoryWorkbench';
+import type { NoteEvent } from './lib/musicMath/liveMusicCheck';
+import { degreeLabelForPc } from './lib/musicMath/pitchAlgebra';
 
 const INITIAL_VIBE = '1995 Biddu / Alisha Chinai breezy synth-pop hook';
 const INITIAL_ARRANGEMENT = generateArrangement(INITIAL_VIBE, 1);
@@ -243,6 +246,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [heldNotes, setHeldNotes] = useState<Set<number>>(new Set());
+  const [noteEvents, setNoteEvents] = useState<NoteEvent[]>([]);
   const [auditionTones, setAuditionTones] = useState<Set<number>>(new Set());
   const [audioReady, setAudioReady] = useState(false);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
@@ -490,6 +494,12 @@ export default function App() {
   const swaraLabels = useMemo(() => {
     const labels = new Map<number, string>();
     for (let midi = 60; midi <= 83; midi++) labels.set(midi, swaraForPc(midi - rootMidi));
+    return labels;
+  }, [rootMidi]);
+
+  const degreeLabels = useMemo(() => {
+    const labels = new Map<number, string>();
+    for (let midi = 60; midi <= 83; midi++) labels.set(midi, degreeLabelForPc(midi - rootMidi));
     return labels;
   }, [rootMidi]);
 
@@ -742,6 +752,10 @@ export default function App() {
         if (!ok || !pendingNotes.current.has(midi)) return;
         engine.noteOn(midi, velocity, 'synth');
         setHeldNotes((previous) => new Set(previous).add(midi));
+        setNoteEvents((previous) => [
+          ...previous.slice(-63),
+          { midi, timeMs: performance.now(), velocity },
+        ]);
         recordNote(midi);
         captureJugalbandi(midi);
       });
@@ -840,6 +854,17 @@ export default function App() {
     (notes: TrackNote[]) => {
       setArrangement((previous) => ({ ...previous, melody: notes, title: `${previous.title} · Pakad` }));
       notify('Pakad phrase written to the melody lane');
+    },
+    [notify],
+  );
+
+  const loadTala = useCallback(
+    (pattern: number[]) => {
+      setArrangement((previous) => ({
+        ...previous,
+        drums: { ...previous.drums, tabla: pattern },
+      }));
+      notify('Tala pattern written to the tabla lane');
     },
     [notify],
   );
@@ -1475,6 +1500,7 @@ export default function App() {
             swaraLabels={swaraLabels}
             centsDeviations={centsDeviations}
             showSwara={tuning === 'just' || getScale(scaleId).tradition === 'indian'}
+            degreeLabels={degreeLabels}
             idleRatio={idleRatio}
             tempo={arrangement.bpm}
             onNoteOn={noteOn}
@@ -1503,6 +1529,7 @@ export default function App() {
               chord={selectedChord}
               rootMidi={rootMidi}
               tuningConfig={tuningConfig}
+              scaleIntervals={getScale(scaleId).intervals}
               onVoicingChange={setGuitarVoicing}
               onStrum={(notes, direction, velocity) => void strumGuitar(notes, direction, velocity)}
             />
@@ -1541,6 +1568,20 @@ export default function App() {
               onGenerate={generateJugalbandi}
               onPlay={() => void playJugalbandi()}
               onCommit={commitJugalbandi}
+            />
+          ) : null}
+
+          {mode === 'instruments' ? (
+            <TheoryWorkbench
+              className="span-12"
+              rootMidi={rootMidi}
+              scaleId={scaleId}
+              bpm={arrangement.bpm}
+              chord={selectedChord}
+              heldNotes={[...heldNotes]}
+              noteEvents={noteEvents}
+              onLoadMelody={loadPakad}
+              onLoadTabla={loadTala}
             />
           ) : null}
 

@@ -11,3 +11,5 @@ coverage
 *.tsbuildinfo
 preview*.log
 
+test-results
+playwright-report
