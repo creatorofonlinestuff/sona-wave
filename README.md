@@ -26,6 +26,9 @@ SonaWave runs entirely in the browser with the native Web Audio API and Canvas. 
 | **Provenance & vault** | Keyed spread-spectrum audio watermarking (ChaCha20 + HMAC-SHA3-256 pseudo-noise), C2PA-style manifests dual-signed with Ed25519 and ML-DSA-65, and passphrase-sealed project vaults (Argon2id → AES-256-GCM + ChaCha20-Poly1305). Details in [CRYPTO_SPEC.md](docs/CRYPTO_SPEC.md). |
 | **Math Music Maker** | Procedural motifs from a Markov transition matrix, Euclidean rhythms, the logistic map, an L-system grammar and golden-ratio / Fibonacci spacing - each with a "How this is calculated" breakdown. |
 | **AI co-producer** | A deterministic music-theory engine turns a mood prompt into a four-part arrangement with humanised timing and velocity. The critic suggests secondary dominants, tritone substitutions and modal interchange with A/B auditioning. |
+| **AI music co-pilot** | Structured, playable suggestions for graha bhedam, reharmonisation, tala variation, rasa synth patches and tanpura drones - each with Tenney distance, Plomp-Levelt roughness delta, shared pivots and raga-chord fit. A provider adapter validates remote JSON strictly and falls back to the deterministic engine. |
+| **Score export** | Multi-track SMF Type-1 MIDI with per-note pitch bends, plus standards-compliant MusicXML 4.0 with fractional `<alter>` microtones, chord symbols and per-section tempo. |
+| **Voice safety** | Anti-click edge ramps, DC blockers, static peak limiting and a 16-voice allocator with oldest-note stealing across the live engine. |
 | **Psychoacoustics** | Plomp-Levelt critical-band roughness, stereo goniometer, FFT waterfall spectrogram and harmonic tension readings. |
 | **Mastering** | Three-band EQ, glue compressor with gain-reduction meter, Haas widener, tape saturation, brickwall limiter, integrated LUFS / true peak / range readouts and A/B bypass. |
 | **Live input** | Microphone tuner with hybrid YIN + harmonic-product-spectrum pitch tracking, 22-Shruti / Swara degree with cent deviation, and one-click capture into the sequencer melody - or drop an MP3/WAV to inspect its key with cent offset, estimated BPM, LUFS, true peak and spectrum. |
@@ -103,6 +106,9 @@ Chord tones glow amber on the keyboard while a chord or the sequencer plays.
 | **All-pass fractional delay** `H(z) = (η + z⁻¹)/(1 + η z⁻¹)` | Waveguide tuning for Karplus-Strong |
 | **Bjorklund grouping** | Maximally even Euclidean rhythms and tala gates |
 | **OKLCH feature mapping** `θ(centroid), C(RMS), L(consonance)` | Audio-adaptive palettes, WCAG AA clamped |
+| **Structured co-pilot** deterministic suggestion graph + strict remote schema validation | AI music co-pilot |
+| **MusicXML microtones** `alter = diatonic alter + cents/100` | 22-Shruti score export |
+| **Voice safety** cosine edge ramps · one-pole DC blocker · static peak limiter · oldest-note stealing | Click-free dense polyphony |
 
 Every insight is written in plain language first; the equations live in an optional disclosure. The full derivations and invariants for the newer music-math layer are in [docs/MUSIC_MATH.md](docs/MUSIC_MATH.md).
 
@@ -116,8 +122,11 @@ src/
     harmony.ts         scales, ragas, chords, Neo-Riemannian, voice leading, roughness
     tuning.ts          Z12 algebra, 22-Shruti table, Swara/Thaat/Melakarta mapping
     musicMath/         pitch algebra, raga graph, STFT, procedural synth, tala, live check
-    theme/             adaptive OKLCH palettes and persistence
+    theme/             adaptive OKLCH palettes, vibe bundles and persistence
     musicApi.ts        typed MusicBrainz / TheAudioDB / Freesound adapter with offline fallback
+    aiCoPilot.ts       structured suggestion engine + strict provider adapter
+    musicxml.ts        MusicXML 4.0 export with microtonal alters
+    dsp/voiceSafety.ts click-free ramps, DC blocker, limiter and voice allocator
     palette.ts         OKLCH synthesis, curated palettes, WCAG contrast clamping
     guitar.ts          tunings, fretboard model and chord-voicing search
     producer.ts        mood-to-arrangement composer, helpers and MIDI track builder
@@ -171,6 +180,8 @@ Copy `.env.example` to `.env`. Everything is optional.
 | `GEMINI_API_KEY` | Optional LLM enrichment for the Python producer |
 | `OPENROUTER_API_KEY` | Optional alternate AI gateway |
 | `VITE_HARMONY_ENDPOINT` | Override the harmony endpoint URL |
+| `VITE_AI_ENDPOINT` | Optional server endpoint for the Scenario Studio and music co-pilot (structured `sonawave.copilot.v1` JSON; provider keys stay server-side) |
+| `VITE_AI_MODEL` | Optional model hint forwarded to that endpoint |
 
 ## Deployment
 
@@ -207,6 +218,10 @@ The suite covers the pure engines rather than snapshots:
 - Bjorklund maximal-evenness across every `E(k, n)` up to 24 steps, tala accent vectors and polyrhythm grids
 - WCAG AA contrast across prompt- and audio-generated OKLCH palettes, plus saved-palette persistence
 - Live Check vivadi, parallel-perfect, leap, tuning-drift and timing-jitter diagnostics
+- MusicXML measure completeness, escaping, chord members, tempo maps and fractional microtonal alters
+- Co-pilot determinism, playable-note bounds, prompt ordering and hostile remote payload clamping
+- Vibe-bundle palette AA plus patch/drone/tala coherence
+- Voice-safety edge ramps, DC removal, peak limiting, allocator stealing, 16-voice stress and the STFT 60 FPS per-frame budget
 - Adaptive UI: theme switching, mode morphing, palette shortcuts, sequencer editing
 
 ```bash
@@ -217,9 +232,11 @@ npm test
 
 The Mastering workspace can watermark a bounce and emit a signed provenance manifest, or seal the whole session into a passphrase vault. Everything runs locally with `@noble` primitives. Read the threat model, envelope formats and the explicit AEGIS/Serpent substitution note in [docs/CRYPTO_SPEC.md](docs/CRYPTO_SPEC.md).
 
-## Visual audit
+## Visual audit & design system
 
-Responsive screenshots at 1440×900 and 390×844 for Sketch, Instruments, Mastering and Palette Studio live in [`docs/visual-audit/`](docs/visual-audit/) and are regenerated with `node scripts/visual-audit.mjs` against a running preview.
+Responsive screenshots at 1440×900 and 390×844 for Sketch, Instruments, Music Check and Palette Studio live in [`docs/visual-audit/`](docs/visual-audit/) and are regenerated with `npm run visual` against a running preview. `npm run verify:ui` runs the Playwright gate at both sizes (no horizontal overflow, no console errors, note playback, diagnostics and palette persistence).
+
+The UI system is mirrored in Figma as [SonaWave · Harmonic & Acoustic Studio UI System](https://www.figma.com/design/jkwHXzg3lK8NhYC36vCGug). Saved version `2435829851918952362` (v1.0) documents the adaptive light/dark OKLCH tokens, the HarmonicLissajous identity, the TheoryWorkbench (72 Melakarta graph, 22-Shruti table, tala grid) and the desktop/mobile studio shells. The editable source board is [`docs/figma/sonawave-ui-system.html`](docs/figma/sonawave-ui-system.html).
 
 ## Design language
 

@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SonaWave · Harmonic & Acoustic Studio UI System</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #f1ebe1;
+        color: #1c1917;
+        font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .board { width: 1560px; padding: 44px 48px 56px; }
+      .masthead {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        border-bottom: 3px solid #6b1d2f;
+        padding-bottom: 18px;
+      }
+      .brand { display: flex; align-items: center; gap: 16px; }
+      .brand-mark {
+        width: 54px; height: 54px; border-radius: 14px; background: #6b1d2f;
+        display: flex; align-items: center; justify-content: center;
+        color: #fbf7f2; font-family: Georgia, serif; font-size: 30px;
+      }
+      h1 { font-family: Georgia, 'Times New Roman', serif; font-size: 34px; margin: 0; font-weight: 500; letter-spacing: -0.01em; }
+      .subtitle { margin: 4px 0 0; color: #57534e; font-size: 14px; }
+      .meta { text-align: right; color: #6b635a; font-size: 12px; }
+      .meta strong { display: block; color: #6b1d2f; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+      .frame {
+        background: #faf8f5;
+        border: 1px solid #e5dfd6;
+        border-radius: 18px;
+        padding: 26px 28px;
+        margin-top: 26px;
+      }
+      .frame-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 18px; }
+      h2 { font-family: Georgia, 'Times New Roman', serif; font-size: 23px; font-weight: 500; margin: 0; }
+      .eyebrow { font-size: 10.5px; letter-spacing: 0.13em; text-transform: uppercase; color: #6b1d2f; font-weight: 700; }
+      .hint { color: #6b635a; font-size: 12px; margin: 0; }
+      .mono { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
+      .two-col { display: flex; gap: 30px; }
+      .two-col > * { flex: 1; min-width: 0; }
+      .three-col { display: flex; gap: 24px; }
+      .three-col > * { flex: 1; min-width: 0; }
+      .swatch-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+      .swatch { width: 116px; border: 1px solid #e5dfd6; border-radius: 10px; overflow: hidden; background: #fbf9f6; }
+      .swatch-color { height: 46px; }
+      .swatch-label { padding: 5px 7px 6px; }
+      .swatch-label b { display: block; font-size: 10px; font-weight: 600; }
+      .swatch-label span { display: block; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 9px; color: #6b635a; }
+      .dark-surface { background: #12100e; border-radius: 12px; padding: 14px; }
+      .dark-surface .swatch { border-color: #2e2925; background: #1a1715; }
+      .dark-surface .swatch-label b { color: #f5f2eb; }
+      .dark-surface .swatch-label span { color: #9c9286; }
+      .type-row { display: flex; align-items: baseline; gap: 16px; padding: 7px 0; border-bottom: 1px dashed #e5dfd6; }
+      .type-row:last-child { border-bottom: 0; }
+      .type-label { width: 92px; color: #6b635a; font-size: 11px; }
+      .type-serif { font-family: Georgia, serif; font-size: 30px; }
+      .type-sans { font-size: 17px; font-weight: 600; }
+      .type-mono { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; }
+      .identity-row { display: flex; gap: 18px; margin-top: 10px; }
+      .identity-card { flex: 1; border: 1px solid #e5dfd6; border-radius: 12px; padding: 10px; text-align: center; background: #fbf9f6; }
+      .identity-card svg { display: block; margin: 0 auto 6px; }
+      .identity-card b { display: block; font-size: 11px; }
+      .identity-card span { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 9px; color: #6b635a; }
+      .workbench { display: flex; gap: 18px; }
+      .workbench-graph { width: 232px; flex: none; border: 1px solid #e5dfd6; border-radius: 12px; padding: 10px; background: #fbf9f6; }
+      .workbench-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+      .graph-caption { display: flex; justify-content: space-between; font-size: 9px; color: #6b635a; margin-top: 4px; }
+      table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+      th { text-align: left; color: #6b635a; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #e5dfd6; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; }
+      td { padding: 4px 6px; border-bottom: 1px solid #ece6dd; white-space: nowrap; }
+      td.warn { color: #b45309; }
+      .tala-grid { display: flex; gap: 2px; }
+      .tala-cell {
+        flex: 1; min-width: 0; height: 26px; border-radius: 5px; background: #ece6dd;
+        display: flex; align-items: center; justify-content: center;
+        font-family: 'Cascadia Mono', Consolas, monospace; font-size: 8px; color: #6b635a;
+      }
+      .tala-cell.hit { background: #6b1d2f; color: #fbf7f2; }
+      .tala-cell.sam { box-shadow: inset 0 0 0 1.5px #b45309; }
+      .tala-cell.khali { border: 1px dashed #57534e; }
+      .live-card { border-left: 3px solid #b45309; background: #f3efea; border-radius: 8px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; }
+      .live-card b { font-size: 11px; }
+      .live-card span { color: #57534e; font-size: 10px; }
+      .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; border: 1px solid #d3cabd; font-size: 9px; color: #57534e; }
+      .pill.accent { background: #6b1d2f; border-color: #6b1d2f; color: #fbf7f2; }
+      .pill.warm { border-color: #b45309; color: #b45309; }
+      .layout-row { display: flex; gap: 30px; align-items: flex-start; }
+      .desktop-frame { width: 720px; height: 450px; border-radius: 12px; border: 1px solid #d3cabd; background: #faf8f5; overflow: hidden; }
+      .mobile-frame { width: 195px; height: 422px; border-radius: 16px; border: 1px solid #d3cabd; background: #faf8f5; overflow: hidden; }
+      .mock-header { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-bottom: 1px solid #e5dfd6; background: #f3efea; }
+      .mock-brand { font-family: Georgia, serif; font-size: 11px; color: #6b1d2f; }
+      .mock-tabs { display: flex; gap: 3px; }
+      .mock-tab { padding: 2px 6px; border-radius: 99px; font-size: 6px; color: #57534e; }
+      .mock-tab.on { background: #6b1d2f; color: #fbf7f2; }
+      .mock-body { padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .mock-card { border: 1px solid #e5dfd6; border-radius: 7px; background: #fbf9f6; padding: 6px; min-height: 68px; }
+      .mock-card.tall { grid-row: span 2; min-height: 142px; }
+      .mock-card.wide { grid-column: span 2; min-height: 54px; }
+      .mock-title { font-size: 7px; font-weight: 700; color: #1c1917; margin-bottom: 4px; }
+      .mock-line { height: 3px; border-radius: 2px; background: #ece6dd; margin: 3px 0; }
+      .mock-line.short { width: 60%; }
+      .mock-line.warm { background: #f0d9c0; }
+      .mock-keys { display: flex; gap: 1px; margin-top: 5px; }
+      .mock-key { flex: 1; height: 20px; background: #fcf9f3; border: 1px solid #cfc5b4; border-radius: 0 0 2px 2px; }
+      .mock-key.black { background: #241f1a; height: 12px; flex: 0.6; }
+      .mobile-body { padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+      .mobile-card { border: 1px solid #e5dfd6; border-radius: 6px; background: #fbf9f6; padding: 5px; min-height: 40px; }
+      .mobile-title { font-size: 6px; font-weight: 700; }
+      .copilot-demo { display: flex; gap: 12px; }
+      .copilot-item { flex: 1; border: 1px solid #e5dfd6; border-radius: 10px; padding: 10px; background: #fbf9f6; }
+      .copilot-item h3 { margin: 4px 0 3px; font-size: 12px; }
+      .copilot-item p { margin: 0 0 6px; color: #57534e; font-size: 10px; }
+      .note-chips { display: flex; gap: 3px; flex-wrap: wrap; margin: 5px 0; }
+      .note-chip { padding: 1px 6px; border-radius: 99px; background: #ece6dd; font-size: 9px; }
+      .note-chip b { color: #b45309; }
+      .metrics { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 8.5px; color: #6b635a; display: flex; gap: 8px; flex-wrap: wrap; }
+      footer { margin-top: 30px; display: flex; justify-content: space-between; color: #6b635a; font-size: 11px; border-top: 1px solid #d3cabd; padding-top: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="board">
+      <header class="masthead">
+        <div class="brand">
+          <div class="brand-mark">∿</div>
+          <div>
+            <h1>SonaWave · Harmonic &amp; Acoustic Studio UI System</h1>
+            <p class="subtitle">Adaptive OKLCH tokens, harmonic identity, raga theory workbench and responsive studio layouts.</p>
+          </div>
+        </div>
+        <div class="meta">
+          <strong>Design system · v1.0</strong>
+          sona-wave.vercel.app<br />
+          1440×900 desktop · 390×844 mobile
+        </div>
+      </header>
+
+      <section class="frame">
+        <div class="frame-head">
+          <div>
+            <div class="eyebrow">Foundations · colour</div>
+            <h2>Adaptive semantic tokens</h2>
+          </div>
+          <p class="hint">Every text / accent pair is verified at WCAG AA ≥ 4.5:1. Themes are applied through CSS custom properties, never hardcoded in components.</p>
+        </div>
+        <div class="two-col">
+          <div>
+            <p class="eyebrow" style="margin-bottom: 8px;">Archival light</p>
+            <div class="swatch-grid">
+              <div class="swatch"><div class="swatch-color" style="background:#faf8f5"></div><div class="swatch-label"><b>Canvas</b><span>#faf8f5</span></div></div>
+              <div class="swatch"><div class="swatch-color" style="background:#f3efea"></div><div class="swatch-label"><b>Surface</b><span>#f3efea</span></div></div>
+              <div class="swatch"><div class="swatch-color" style="background:#ece6dd"></div><div class="swatch-label"><b>Inset</b><span>#ece6dd</span></div></div>
+              <div class="swatch"><div class="swatch-color" style="background:#1c1917"></div><div class="swatch-label"><b>Ink</b><span>#1c1917</span></div></div>
+              <div class="swatch"><div class="swatch-color" style="background:#6b1d2f"></div><div class="swatch-label"><b>Action</b><span>#6b1d2f</span></div></div>
+              <div class="swatch"><div class="swatch-color" style="background:#b45309"></div><div class="swatch-label"><b>Warm</b><span>#b45309</span></div></div>
+              <div class="swatch"><div class="swatch-color" style="background:#0f766e"></div><div class="swatch-label"><b>Cool</b><span>#0f766e</span></div></div>
+              <div class="swatch"><div class="swatch-color" style="background:#0e7490"></div><div class="swatch-label"><b>Cool 2</b><span>#0e7490</span></div></div>
+            </div>
+          </div>
+          <div>
+            <p class="eyebrow" style="margin-bottom: 8px; color:#e8a54b;">Velvet midnight</p>
+            <div class="dark-surface">
+              <div class="swatch-grid">
+                <div class="swatch"><div class="swatch-color" style="background:#12100e"></div><div class="swatch-label"><b>Canvas</b><span>#12100e</span></div></div>
+                <div class="swatch"><div class="swatch-color" style="background:#1a1715"></div><div class="swatch-label"><b>Surface</b><span>#1a1715</span></div></div>
+                <div class="swatch"><div class="swatch-color" style="background:#161311"></div><div class="swatch-label"><b>Inset</b><span>#161311</span></div></div>
+                <div class="swatch"><div class="swatch-color" style="background:#f5f2eb"></div><div class="swatch-label"><b>Ink</b><span>#f5f2eb</span></div></div>
+                <div class="swatch"><div class="swatch-color" style="background:#c4576d"></div><div class="swatch-label"><b>Action</b><span>#c4576d</span></div></div>
+                <div class="swatch"><div class="swatch-color" style="background:#e8a54b"></div><div class="swatch-label"><b>Warm</b><span>#e8a54b</span></div></div>
+                <div class="swatch"><div class="swatch-color" style="background:#2dd4bf"></div><div class="swatch-label"><b>Cool</b><span>#2dd4bf</span></div></div>
+                <div class="swatch"><div class="swatch-color" style="background:#67e8f9"></div><div class="swatch-label"><b>Cool 2</b><span>#67e8f9</span></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame">
+        <div class="two-col">
+          <div>
+            <div class="frame-head" style="margin-bottom: 8px;">
+              <div>
+                <div class="eyebrow">Foundations · type</div>
+                <h2>Editorial studio voice</h2>
+              </div>
+            </div>
+            <div class="type-row"><span class="type-label">Display serif</span><span class="type-serif">Fraunces · Harmonic Studio</span></div>
+            <div class="type-row"><span class="type-label">Interface sans</span><span class="type-sans">Inter · raga modulation, tala &amp; timbre</span></div>
+            <div class="type-row"><span class="type-label">Telemetry mono</span><span class="type-mono">Δc +18¢ · HD 2.58 · E(4,16) 1010…</span></div>
+            <p class="hint" style="margin-top: 8px;">Serif for musical titles, sans for controls, mono for cents / ratios / step grids.</p>
+          </div>
+          <div>
+            <div class="eyebrow">Identity · harmonic Lissajous</div>
+            <div class="identity-row">
+              <div class="identity-card">
+                <svg width="120" height="120" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="#e5dfd6" stroke-dasharray="2 4" /><path d="M83.7,60.0 L102.0,84.7 L85.6,99.9 L48.2,99.9 L20.4,84.7 L25.3,60.0 L58.8,35.3 L93.3,20.1 L100.3,20.1 L74.1,35.3 L36.3,60.0 L18.0,84.7 L34.4,99.9 L71.8,99.9 L99.6,84.7 L94.7,60.0 L61.2,35.3 L26.7,20.1 L19.7,20.1 L45.9,35.3 L83.7,60.0 Z" fill="none" stroke="#6b1d2f" stroke-width="1.6" /></svg>
+                <b>Perfect fifth</b><span>3:2 · 4 nodes</span>
+              </div>
+              <div class="identity-card">
+                <svg width="120" height="120" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="#e5dfd6" stroke-dasharray="2 4" /><path d="M83.7,60.0 L94.7,99.9 L36.3,84.7 L25.3,35.3 L83.7,20.1 L94.7,60.0 L36.3,99.9 L25.3,84.7 L83.7,35.3 L94.7,20.1 L36.3,60.0 L25.3,99.9 L83.7,84.7 L94.7,35.3 L36.3,20.1 L25.3,60.0 L83.7,99.9 L94.7,84.7 L36.3,35.3 L25.3,20.1 L83.7,60.0 Z" fill="none" stroke="#b45309" stroke-width="1.6" /></svg>
+                <b>Major third</b><span>5:4 · 8 nodes</span>
+              </div>
+              <div class="identity-card">
+                <svg width="120" height="120" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="#e5dfd6" stroke-dasharray="2 4" /><path d="M83.7,60.0 L100.3,94.0 L61.2,99.9 L20.4,73.0 L34.4,35.3 L83.7,18.0 L100.3,35.3 L61.2,73.0 L20.4,99.9 L34.4,94.0 L83.7,60.0 L100.3,26.0 L61.2,20.1 L20.4,47.0 L34.4,84.7 L83.7,102.0 L100.3,84.7 L61.2,47.0 L20.4,20.1 L34.4,26.0 L83.7,60.0 Z" fill="none" stroke="#0f766e" stroke-width="1.6" /></svg>
+                <b>Perfect fourth</b><span>4:3 · 6 nodes</span>
+              </div>
+            </div>
+            <p class="hint" style="margin-top: 8px;">Phase advances with master tempo; the integer ratio is snapped from the active interval.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame">
+        <div class="frame-head">
+          <div>
+            <div class="eyebrow">Component · theory</div>
+            <h2>TheoryWorkbench · Raga × Roman Lattice</h2>
+          </div>
+          <span class="pill warm">72 Melakarta · 22 Shruti · 5 Talas</span>
+        </div>
+        <div class="workbench">
+          <div class="workbench-graph">
+            <svg width="210" height="210" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="72" fill="none" stroke="#e5dfd6" stroke-dasharray="2 4" />
+              <line x1="100" y1="28" x2="162" y2="64" stroke="#6b1d2f" stroke-width="0.9" opacity="0.5" />
+              <line x1="162" y1="64" x2="162" y2="136" stroke="#6b1d2f" stroke-width="0.9" opacity="0.5" />
+              <line x1="162" y1="136" x2="100" y2="172" stroke="#0f766e" stroke-width="0.9" stroke-dasharray="3 3" opacity="0.7" />
+              <line x1="100" y1="172" x2="38" y2="136" stroke="#0f766e" stroke-width="0.9" stroke-dasharray="3 3" opacity="0.7" />
+              <line x1="38" y1="136" x2="38" y2="64" stroke="#6b1d2f" stroke-width="0.9" opacity="0.5" />
+              <line x1="38" y1="64" x2="100" y2="28" stroke="#6b1d2f" stroke-width="0.9" opacity="0.5" />
+              <line x1="100" y1="28" x2="100" y2="172" stroke="#b45309" stroke-width="1.8" opacity="0.9" />
+              <line x1="38" y1="64" x2="162" y2="136" stroke="#b45309" stroke-width="1.2" opacity="0.6" />
+              <g><circle cx="100" cy="28" r="9" fill="#6b1d2f" /><text x="100" y="31" text-anchor="middle" font-size="7" fill="#fbf7f2" font-family="Consolas, monospace">Sa</text></g>
+              <g><circle cx="162" cy="64" r="9" fill="#faf8f5" stroke="#d3cabd" /><text x="162" y="67" text-anchor="middle" font-size="7" fill="#57534e" font-family="Consolas, monospace">Re</text></g>
+              <g><circle cx="162" cy="136" r="9" fill="#b45309" /><text x="162" y="139" text-anchor="middle" font-size="7" fill="#fbf7f2" font-family="Consolas, monospace">Ga</text></g>
+              <g><circle cx="100" cy="172" r="9" fill="#faf8f5" stroke="#d3cabd" /><text x="100" y="175" text-anchor="middle" font-size="7" fill="#57534e" font-family="Consolas, monospace">Ma#</text></g>
+              <g><circle cx="38" cy="136" r="9" fill="#faf8f5" stroke="#d3cabd" /><text x="38" y="139" text-anchor="middle" font-size="7" fill="#57534e" font-family="Consolas, monospace">Pa</text></g>
+              <g><circle cx="38" cy="64" r="9" fill="#faf8f5" stroke="#d3cabd" /><text x="38" y="67" text-anchor="middle" font-size="7" fill="#57534e" font-family="Consolas, monospace">Dha</text></g>
+            </svg>
+            <div class="graph-caption"><span>Aroha S–R–G–M#–P–D–N</span><span>graph valid</span></div>
+          </div>
+          <div class="workbench-main">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <div class="eyebrow" style="font-size:9px;">Raga-chord compatibility</div>
+                <div style="font-family:Georgia, serif; font-size:28px; line-height:1;">72%</div>
+              </div>
+              <div style="display:flex; gap:5px;"><span class="pill accent">Yaman</span><span class="pill">Bm7</span><span class="pill">Tonnetz 3</span></div>
+            </div>
+            <table>
+              <thead><tr><th>Swara</th><th>12-TET</th><th>5-limit JI</th><th>Cents</th><th>Shruti</th><th>Δ</th></tr></thead>
+              <tbody>
+                <tr><td>Sa</td><td class="mono">0 st</td><td class="mono">1/1</td><td class="mono">0</td><td class="mono">1/1</td><td class="mono">0.0¢</td></tr>
+                <tr><td>Re</td><td class="mono">2 st</td><td class="mono">9/8</td><td class="mono">200</td><td class="mono">9/8</td><td class="mono">−3.9¢</td></tr>
+                <tr><td>Ga</td><td class="mono">4 st</td><td class="mono">5/4</td><td class="mono">400</td><td class="mono">81/64</td><td class="mono warn">+13.7¢</td></tr>
+                <tr><td>Ma#</td><td class="mono">6 st</td><td class="mono">45/32</td><td class="mono">600</td><td class="mono">729/512</td><td class="mono warn">−9.8¢</td></tr>
+                <tr><td>Pa</td><td class="mono">7 st</td><td class="mono">3/2</td><td class="mono">700</td><td class="mono">3/2</td><td class="mono">−2.0¢</td></tr>
+                <tr><td>Dha</td><td class="mono">9 st</td><td class="mono">5/3</td><td class="mono">900</td><td class="mono">27/16</td><td class="mono warn">+5.9¢</td></tr>
+                <tr><td>Ni</td><td class="mono">11 st</td><td class="mono">15/8</td><td class="mono">1100</td><td class="mono">243/128</td><td class="mono warn">+7.8¢</td></tr>
+              </tbody>
+            </table>
+            <div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                <span class="eyebrow" style="font-size:9px;">Tala lattice · Teental 16</span>
+                <span class="mono" style="font-size:9px; color:#6b635a;">E(4,16) · maximally even</span>
+              </div>
+              <div class="tala-grid">
+                <div class="tala-cell hit sam">dha</div><div class="tala-cell">dhi</div><div class="tala-cell">dhi</div><div class="tala-cell hit">dha</div>
+                <div class="tala-cell hit">dha</div><div class="tala-cell">dhi</div><div class="tala-cell">dhi</div><div class="tala-cell hit khali">dha</div>
+                <div class="tala-cell hit">dha</div><div class="tala-cell">ti</div><div class="tala-cell">ti</div><div class="tala-cell hit">ta</div>
+                <div class="tala-cell hit">ta</div><div class="tala-cell">dhi</div><div class="tala-cell">dhi</div><div class="tala-cell hit">dha</div>
+              </div>
+            </div>
+            <div class="live-card">
+              <div><b>Live music check · 1 vivadi pitch class</b><br /><span>Pitch class 0 sits outside the active scale · snap to nearest scale tone</span></div>
+              <span class="pill warm">warn</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame">
+        <div class="frame-head">
+          <div>
+            <div class="eyebrow">Component · AI co-pilot</div>
+            <h2>Structured suggestions, never text-only filler</h2>
+          </div>
+          <span class="pill">offline engine · remote adapter optional</span>
+        </div>
+        <div class="copilot-demo">
+          <div class="copilot-item">
+            <span class="pill accent">Graha bhedam</span>
+            <h3>Graha bhedam → Natabhairavi · Melakarta 20</h3>
+            <p>Treat pitch class 7 as the new Sa. Natabhairavi emerges from the same swara set, so the modulation is a pure pivot.</p>
+            <div class="note-chips"><span class="note-chip"><b>Sa</b> 66</span><span class="note-chip"><b>Re</b> 68</span><span class="note-chip"><b>komal Ga</b> 69</span><span class="note-chip"><b>Ma</b> 71</span><span class="note-chip"><b>Pa</b> 73</span></div>
+            <div class="metrics"><span>Tenney 23.17</span><span>Δrough +0.262</span><span>pivots 7</span><span>fit 73%</span></div>
+          </div>
+          <div class="copilot-item">
+            <span class="pill warm">Tala</span>
+            <h3>Jhaptal × E(4, 10)</h3>
+            <p>Euclidean gate 1010101010 laid over the Jhaptal accent vector (sam 1, khali 6).</p>
+            <div class="note-chips"><span class="note-chip"><b>Sa</b> 78</span><span class="note-chip"><b>Ga</b> 81</span><span class="note-chip"><b>Pa</b> 85</span></div>
+            <div class="metrics"><span>matras 10</span><span>pulses 4</span><span>maximally even</span></div>
+          </div>
+          <div class="copilot-item">
+            <span class="pill">Patch</span>
+            <h3>Veera synth patch</h3>
+            <p>Rasa Veera maps to square/sawtooth, 5200 Hz cutoff, 5 ms attack and 0.18 reverb.</p>
+            <div class="note-chips"><span class="note-chip"><b>Sa</b> 66</span><span class="note-chip"><b>Ga</b> 70</span><span class="note-chip"><b>Pa</b> 73</span></div>
+            <div class="metrics"><span>cutoff 5.2k</span><span>attack 5 ms</span><span>drone Sa–Pa</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame">
+        <div class="frame-head">
+          <div>
+            <div class="eyebrow">Layouts</div>
+            <h2>Responsive studio shells</h2>
+          </div>
+          <p class="hint">Shown at 50% of the audited viewports. Zero horizontal overflow at both sizes.</p>
+        </div>
+        <div class="layout-row">
+          <div>
+            <div class="desktop-frame">
+              <div class="mock-header">
+                <span class="mock-brand">∿ SonaWave</span>
+                <div class="mock-tabs"><span class="mock-tab">Sequencer</span><span class="mock-tab on">Instruments</span><span class="mock-tab">Arrangement</span><span class="mock-tab">Music Check</span></div>
+                <span class="pill accent" style="font-size:6px; padding:1px 5px;">112 BPM</span>
+              </div>
+              <div class="mock-body">
+                <div class="mock-card tall"><div class="mock-title">Dual-Oscillator Synth</div><div class="mock-line"></div><div class="mock-line short"></div><div class="mock-keys"><div class="mock-key"></div><div class="mock-key black"></div><div class="mock-key"></div><div class="mock-key black"></div><div class="mock-key"></div><div class="mock-key"></div><div class="mock-key black"></div><div class="mock-key"></div><div class="mock-key black"></div><div class="mock-key"></div><div class="mock-key black"></div><div class="mock-key"></div></div></div>
+                <div class="mock-card"><div class="mock-title">Drum &amp; Tala Pads</div><div class="mock-line warm"></div><div class="mock-line short"></div></div>
+                <div class="mock-card"><div class="mock-title">Guitar &amp; Fretboard</div><div class="mock-line"></div><div class="mock-line"></div><div class="mock-line short"></div></div>
+                <div class="mock-card wide"><div class="mock-title">Raga Modulation &amp; Sound Co-Pilot</div><div class="mock-line"></div><div class="mock-line short"></div></div>
+                <div class="mock-card wide"><div class="mock-title">Raga × Roman Lattice</div><div class="mock-line"></div><div class="mock-line warm short"></div></div>
+              </div>
+            </div>
+            <p class="hint" style="margin-top: 6px;">Desktop · 1440×900 · instruments workspace</p>
+          </div>
+          <div>
+            <div class="mobile-frame">
+              <div class="mock-header" style="padding: 5px 6px;">
+                <span class="mock-brand" style="font-size: 8px;">∿ SonaWave</span>
+                <span class="pill accent" style="font-size: 5px; padding: 1px 4px;">112</span>
+              </div>
+              <div style="padding: 3px 5px; display:flex; gap:2px;">
+                <span class="mock-tab" style="font-size:4.5px;">Seq</span><span class="mock-tab on" style="font-size:4.5px;">Instr</span><span class="mock-tab" style="font-size:4.5px;">Arr</span><span class="mock-tab" style="font-size:4.5px;">Check</span>
+              </div>
+              <div class="mobile-body">
+                <div class="mobile-card" style="min-height:58px;"><div class="mobile-title">Dual-Oscillator Synth</div><div class="mock-line"></div><div class="mock-line short"></div></div>
+                <div class="mobile-card"><div class="mobile-title">Drum &amp; Tala Pads</div><div class="mock-line warm"></div></div>
+                <div class="mobile-card"><div class="mobile-title">Guitar &amp; Fretboard</div><div class="mock-line"></div></div>
+                <div class="mobile-card" style="min-height:52px;"><div class="mobile-title">Co-Pilot</div><div class="mock-line"></div><div class="mock-line short"></div></div>
+                <div class="mobile-card" style="min-height:56px;"><div class="mobile-title">Raga × Roman Lattice</div><div class="mock-line"></div><div class="mock-line warm short"></div></div>
+              </div>
+            </div>
+            <p class="hint" style="margin-top: 6px;">Mobile · 390×844 · stacked panels</p>
+          </div>
+          <div style="flex: 0.8;">
+            <div style="border:1px solid #e5dfd6; border-radius:12px; padding:14px; background:#fbf9f6;">
+              <div class="eyebrow">Adaptive palette mapping</div>
+              <p class="hint" style="margin: 6px 0 10px;">Audio features drive OKLCH directly, then every token is clamped to AA.</p>
+              <div class="metrics" style="font-size: 10px; line-height: 1.9; display:block;">
+                spectral centroid → hue θ<br />
+                RMS energy → chroma C<br />
+                harmonic consonance → lightness spread L<br />
+                <span style="color:#6b1d2f;">contrastRatio(text, bg) ≥ 4.5</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <span>SonaWave · Harmonic &amp; Acoustic Studio UI System · v1.0</span>
+        <span>Papertrail-style OKLCH adaptation · Fraunces / Inter / JetBrains Mono · WCAG AA</span>
+      </footer>
+    </div>
+  </body>
+</html>

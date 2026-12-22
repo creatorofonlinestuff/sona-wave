@@ -137,6 +137,54 @@ accent-on-canvas and on-accent pairs are nudged toward white or black until
 | Tuning drift | `Δc = 1200 log2(f_measured / f_expected)` |
 | Timing jitter | `σ(t_event - nearest grid line)` |
 
+## AI co-pilot
+
+`src/lib/aiCoPilot.ts` produces five structured suggestions - graha bhedam,
+reharmonisation, tala variation, rasa patch and drone - each carrying playable
+`{ step, midi, length, velocity }` notes plus a rationale:
+
+| Field | Meaning |
+| --- | --- |
+| `tenneyDistance` | `HD(p/q)` of the pivot or root motion |
+| `roughnessBefore/After` | Plomp-Levelt chord roughness before and after the move |
+| `roughnessDelta` | `After - Before` |
+| `sharedPivots` | Pitch classes common to the old and new collections |
+| `compatibility` | Raga-chord score from `ragaHarmonyGraph.ts` |
+
+The deterministic engine is seeded by
+`hash(prompt, scaleId, rootMidi, chordPcs, seed)`, so the same prompt and context
+always produce the same playable phrase. A remote provider is optional: a POST
+to `VITE_AI_ENDPOINT` (default `/api/produce`) is parsed by
+`parseCoPilotResponse`, which whitelists kinds and waves, clamps MIDI to
+`0..127`, steps to `0..63`, durations to `1..16` and drops any suggestion with no
+notes. Network, timeout, non-OK, malformed or empty responses fall back to the
+local engine without throwing. API keys live on the server, never in the client.
+
+`src/lib/theme/vibeBundle.ts` composes the same suggestions into one prompt
+bundle: palette + patch + drone + tala + notes.
+
+## MusicXML export
+
+`src/lib/musicxml.ts` writes MusicXML 4.0 `score-partwise` for three parts
+(chords, bass, melody), one 4/4 measure per 16-step loop:
+
+- each track is reduced to a single voice; simultaneous notes become
+  `<chord/>` members and overlapping notes are clipped at the next onset,
+- durations are decomposed into notatable values (`16, 12, 8, 6, 4, 3, 2, 1`
+  sixteenths) so every `<type>` is valid,
+- 22-Shruti intonation is written as fractional
+  `<alter> = diatonic alter + cents / 100</alter>`,
+- chord symbols become `<harmony>` elements, and `songToMusicXml` repeats
+  section measures with a tempo direction per section.
+
+## Voice safety
+
+`src/lib/dsp/voiceSafety.ts` provides cosine edge ramps, a one-pole DC blocker
+`y[n] = x[n] - x[n-1] + R y[n-1]` with `R = e^{-2π fc/fs}`, a static peak limiter
+and a fixed-size allocator that steals the oldest note at the polyphony ceiling.
+The live engine plays `safePluck` (ramp → DC block → limit), caps voices at 16,
+disconnects pluck nodes on `ended`, and offers Sa-Pa / Sa-Ma drone modes.
+
 ## Verification
 
 ```bash
