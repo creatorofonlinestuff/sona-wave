@@ -228,7 +228,7 @@ function systemPrompt(): string {
     'optional "drone":{"mode":"sa-pa"|"sa-ma","levelDb":-60..0},',
     '"metrics":{"tenneyDistance":0-64,"roughnessBefore":0-64,"roughnessAfter":0-64,',
     '"roughnessDelta":-64..64,"sharedPivots":[0-11],"compatibility":0-1}}.',
-    'Give 1 to 5 suggestions. Every suggestion must contain playable notes.',
+    'Give exactly 1 suggestion. It must contain playable notes.',
     'Prefer 5-limit just ratios, real Melakarta/Janya ragas and valid tala cycles.',
   ].join(' ');
 }
@@ -280,7 +280,7 @@ async function callOpenAiStyle(
         { role: 'user', content: userPrompt(prompt, context) },
       ],
       temperature: 0.4,
-      max_tokens: 1600,
+      max_tokens: 600,
       response_format: { type: 'json_object' },
     }),
     signal,
@@ -316,7 +316,7 @@ async function callGemini(
       ],
       generationConfig: {
         temperature: 0.4,
-        maxOutputTokens: 700,
+        maxOutputTokens: 420,
         responseMimeType: 'application/json',
       },
     }),
