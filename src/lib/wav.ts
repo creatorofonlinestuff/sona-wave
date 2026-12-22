@@ -51,7 +51,8 @@ export function encodeWavPcm(
         view.setUint8(offset + 2, (sample >> 16) & 0xff);
         offset += 3;
       } else {
-        view.setInt16(offset, Math.round(clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff), true);
+        // Keep the historical truncation (not rounding) for 16-bit output.
+        view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
         offset += 2;
       }
     }
