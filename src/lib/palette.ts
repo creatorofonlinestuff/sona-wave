@@ -111,6 +111,10 @@ export interface PaletteSeed {
   hue: number;
   accentHue: number;
   energy?: number;
+  /** Optional absolute accent chroma, e.g. mapped from RMS energy. */
+  chroma?: number;
+  /** Optional 0..1 luminance spread, e.g. mapped from harmonic consonance. */
+  spread?: number;
 }
 
 export const PALETTE_TOKEN_KEYS = [
@@ -140,17 +144,37 @@ export const PALETTE_TOKEN_KEYS = [
 export function buildPalette(seed: PaletteSeed): StudioPalette {
   const dark = seed.mode === 'dark';
   const energy = seed.energy ?? 0.5;
+  // Neutral 0.5 keeps the curated palettes byte-identical; 0..1 widens or
+  // narrows the lightness spread when mapped from harmonic consonance.
+  const spread = (seed.spread ?? 0.5) - 0.5;
+  const accentChroma = seed.chroma ?? 0.12 + energy * 0.05;
 
   const bg = oklchToHex({ l: dark ? 0.155 : 0.975, c: dark ? 0.014 : 0.008, h: seed.hue });
-  const surface = oklchToHex({ l: dark ? 0.2 : 0.945, c: dark ? 0.016 : 0.011, h: seed.hue });
-  const raised = oklchToHex({ l: dark ? 0.245 : 0.985, c: dark ? 0.017 : 0.008, h: seed.hue });
-  const inset = oklchToHex({ l: dark ? 0.135 : 0.915, c: dark ? 0.014 : 0.013, h: seed.hue });
+  const surface = oklchToHex({
+    l: (dark ? 0.2 : 0.945) + (dark ? spread * 0.06 : -spread * 0.04),
+    c: dark ? 0.016 : 0.011,
+    h: seed.hue,
+  });
+  const raised = oklchToHex({
+    l: (dark ? 0.245 : 0.985) + (dark ? spread * 0.07 : -spread * 0.02),
+    c: dark ? 0.017 : 0.008,
+    h: seed.hue,
+  });
+  const inset = oklchToHex({
+    l: (dark ? 0.135 : 0.915) - spread * 0.03,
+    c: dark ? 0.014 : 0.013,
+    h: seed.hue,
+  });
 
   const ink = oklchToHex(ensureContrast({ l: dark ? 0.95 : 0.2, c: 0.012, h: seed.hue }, bg, 7));
   const muted = oklchToHex(ensureContrast({ l: dark ? 0.68 : 0.42, c: 0.016, h: seed.hue }, bg, 4.5));
   const tertiary = oklchToHex(ensureContrast({ l: dark ? 0.55 : 0.54, c: 0.014, h: seed.hue }, bg, 3));
 
-  const accentBase: Oklch = { l: dark ? 0.66 : 0.37, c: 0.12 + energy * 0.05, h: seed.accentHue };
+  const accentBase: Oklch = {
+    l: (dark ? 0.66 : 0.37) + spread * 0.1,
+    c: accentChroma,
+    h: seed.accentHue,
+  };
   const accent = oklchToHex(ensureContrast(accentBase, bg, dark ? 3 : 4.5));
   const accentHover = oklchToHex({
     ...accentBase,
