@@ -319,6 +319,27 @@ export function getRagaGraph(id: string): RagaGraph | undefined {
   return ALL_RAGAS.find((raga) => raga.id === id);
 }
 
+const SCALE_TO_RAGA_ID: Record<string, string> = {
+  yaman: 'yaman',
+  bhairav: 'bhairav',
+  kafi: 'kafi',
+  bhairavi: 'bhairavi',
+  charukeshi: 'melakarta-26',
+  kirwani: 'melakarta-21',
+  major: 'western-major',
+  dorian: 'western-dorian',
+  mixolydian: 'western-mixolydian',
+  'harmonic-minor': 'western-harmonic-minor',
+  minor: 'western-minor',
+  'melodic-minor': 'western-melodic-minor',
+  lydian: 'western-lydian',
+};
+
+/** Best raga graph for a studio scale id, defaulting to Shankarabharanam. */
+export function ragaForScaleId(scaleId: string): RagaGraph {
+  return getRagaGraph(SCALE_TO_RAGA_ID[scaleId] ?? 'melakarta-29') ?? MELAKARTA_RAGAS[28];
+}
+
 export interface RagaGraphStats {
   nodes: number;
   edges: number;

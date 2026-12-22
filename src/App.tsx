@@ -32,6 +32,7 @@ import { SharedSession, encodeSession, sessionFromUrlHash } from './lib/share';
 import { SECTION_NAMES, SongSection, songToMidiTracks } from './lib/song';
 import {
   Chord,
+  NOTE_NAMES,
   ProgressionStyle,
   TuningSystem,
   generateProgression,
@@ -105,8 +106,11 @@ import { TimelinePanel } from './components/TimelinePanel';
 import { StudioMode, Theme } from './components/ui';
 import { Icon } from './components/Icon';
 import { TheoryWorkbench } from './components/studio/TheoryWorkbench';
+import { CoPilotPanel } from './components/studio/CoPilotPanel';
 import type { NoteEvent } from './lib/musicMath/liveMusicCheck';
 import { degreeLabelForPc } from './lib/musicMath/pitchAlgebra';
+import { arrangementToMusicXml, songToMusicXml } from './lib/musicxml';
+import type { CoPilotNote, CoPilotPatch } from './lib/aiCoPilot';
 
 const INITIAL_VIBE = '1995 Biddu / Alisha Chinai breezy synth-pop hook';
 const INITIAL_ARRANGEMENT = generateArrangement(INITIAL_VIBE, 1);
@@ -869,6 +873,78 @@ export default function App() {
     [notify],
   );
 
+  const auditionCoPilotNotes = useCallback(
+    async (notes: CoPilotNote[]) => {
+      if (!(await ensureAudio())) return;
+      const base = 60 / Math.max(40, arrangementRef.current.bpm) / 4;
+      const start = engine.currentTime() + 0.05;
+      for (const note of notes) {
+        engine.playNote(
+          note.midi,
+          note.length * base * 0.9,
+          note.velocity / 127,
+          'lead',
+          start + note.step * base,
+        );
+      }
+    },
+    [ensureAudio, engine],
+  );
+
+  const applyCoPilotPatch = useCallback(
+    (patch: CoPilotPatch) => {
+      setSynth((previous) => ({ ...previous, ...patch }));
+      notify(`${patch.waveA} co-pilot patch applied`);
+    },
+    [notify],
+  );
+
+  const applyCoPilotDrone = useCallback(
+    async (drone: { mode: 'sa-pa' | 'sa-ma'; levelDb: number }) => {
+      engine.setDroneMode(drone.mode);
+      setAmbientLevel(drone.levelDb);
+      if (!ambientOn && (await ensureAudio())) setAmbientOn(true);
+      notify(`Tanpura ${drone.mode === 'sa-ma' ? 'Sa–Ma' : 'Sa–Pa'} · ${drone.levelDb} dB`);
+    },
+    [engine, ambientOn, ensureAudio, notify],
+  );
+
+  const applyCoPilotChord = useCallback(
+    (pcs: number[]) => {
+      if (progression.length === 0 || pcs.length === 0) return;
+      const root = Math.min(...pcs);
+      const chord: Chord = {
+        degree: progression[progression.length - 1].degree,
+        name: `${NOTE_NAMES[((rootMidi + root) % 12 + 12) % 12]} co-pilot`,
+        roman: 'AI',
+        swara: swaraForPc(root),
+        rootMidi: rootMidi + root,
+        notes: pcs.map((pc) => rootMidi + pc),
+        inversion: 0,
+        tension: 0,
+      };
+      const next = [...progression];
+      next[next.length - 1] = chord;
+      const tensions = tensionCurve(next, tuning);
+      setLockedProgression(next.map((item, index) => ({ ...item, tension: tensions[index] ?? 0 })));
+      void auditionChord(chord);
+      notify('Co-pilot harmony applied to the last chord');
+    },
+    [progression, rootMidi, tuning, auditionChord, notify],
+  );
+
+  const handleMusicXmlExport = useCallback(() => {
+    const xml =
+      sections.length > 0
+        ? songToMusicXml(sections, { centsFor: (midi) => centsDeviation(midi, tuningConfig) })
+        : arrangementToMusicXml(arrangement, { centsFor: (midi) => centsDeviation(midi, tuningConfig) });
+    downloadBlob(
+      new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml' }),
+      `sonawave-${slugify(arrangement.title)}.musicxml`,
+    );
+    notify('MusicXML score exported');
+  }, [sections, arrangement, tuningConfig, notify]);
+
   const toggleNote = useCallback((track: 'chords' | 'bass' | 'melody', step: number) => {
     setArrangement((previous) => {
       const existing = previous[track].some((note) => note.step === step);
@@ -1572,6 +1648,24 @@ export default function App() {
           ) : null}
 
           {mode === 'instruments' ? (
+            <CoPilotPanel
+              className="span-12"
+              scaleId={scaleId}
+              rootMidi={rootMidi}
+              chordPcs={selectedChord ? selectedChord.notes.map((note) => ((note - rootMidi) % 12 + 12) % 12) : []}
+              bpm={arrangement.bpm}
+              seed={seed}
+              onAuditionNotes={(notes) => void auditionCoPilotNotes(notes)}
+              onApplyNotes={loadPakad}
+              onApplyChord={applyCoPilotChord}
+              onApplyTala={loadTala}
+              onApplyPatch={applyCoPilotPatch}
+              onApplyDrone={(drone) => void applyCoPilotDrone(drone)}
+              onApplyPalette={applyPalette}
+            />
+          ) : null}
+
+          {mode === 'instruments' ? (
             <TheoryWorkbench
               className="span-12"
               rootMidi={rootMidi}
@@ -1635,6 +1729,7 @@ export default function App() {
               onApplySuggestion={applySuggestion}
               onExportWav={() => void handleExport('master')}
               onExportMidi={() => void handleExport('midi')}
+              onExportMusicXml={handleMusicXmlExport}
               exporting={exporting !== null}
               onReharmonize={reharmonize}
               onCounterMelody={addCounter}

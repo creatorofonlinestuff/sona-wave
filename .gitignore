@@ -13,3 +13,4 @@ preview*.log
 
 test-results
 playwright-report
+.playwright-mcp

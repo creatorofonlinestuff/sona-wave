@@ -33,6 +33,7 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('heading', { name: /Mic Tuner/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Math Music Maker/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Arrangement Timeline/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export MusicXML/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('radio', { name: 'Music Check' }));
     expect(screen.getByRole('heading', { name: /Mastering Rack/i })).toBeInTheDocument();
@@ -83,6 +84,7 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('heading', { name: /Drum & Tala Pads/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Music Library & Hardware/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Raga × Roman Lattice/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Raga Modulation & Sound Co-Pilot/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Send tabla pattern/i })).toBeInTheDocument();
   });
 

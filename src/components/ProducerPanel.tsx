@@ -20,6 +20,7 @@ export function ProducerPanel({
   onApplySuggestion,
   onExportWav,
   onExportMidi,
+  onExportMusicXml,
   exporting,
   onReharmonize,
   onCounterMelody,
@@ -34,6 +35,7 @@ export function ProducerPanel({
   onApplySuggestion: (suggestion: CriticSuggestion) => void;
   onExportWav: () => void;
   onExportMidi: () => void;
+  onExportMusicXml?: () => void;
   exporting: boolean;
   onReharmonize?: () => void;
   onCounterMelody?: () => void;
@@ -166,9 +168,16 @@ export function ProducerPanel({
           <Icon name="fileMidi" size={13} />
           Export MIDI
         </button>
+        {onExportMusicXml ? (
+          <button type="button" className="btn btn-ghost" onClick={onExportMusicXml}>
+            <Icon name="fileAudio" size={13} />
+            Export MusicXML
+          </button>
+        ) : null}
       </div>
       <p className="hint" style={{ marginTop: 6 }}>
-        16-bit WAV loop + standard multi-track MIDI, ready for FL Studio, Ableton or Logic.
+        16-bit WAV loop, standard multi-track MIDI and a MusicXML score with microtonal alters -
+        ready for FL Studio, Ableton, Logic or MuseScore.
       </p>
     </section>
   );

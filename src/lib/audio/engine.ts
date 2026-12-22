@@ -1,5 +1,5 @@
 import { TuningConfig, buildTuningConfig, frequencyForMidi } from '../tuning';
-import { karplusStrong } from './karplus';
+import { safePluck } from '../musicMath/proceduralSynth';
 import {
   CrossfadeCurve,
   DECK_PRESETS,
@@ -180,6 +180,9 @@ export class SonaEngine {
   private drone: { oscillators: OscillatorNode[]; gain: GainNode; multipliers: number[] } | null = null;
   private droneLevelDb = -30;
   private droneDucked = false;
+  private droneMode: 'sa-pa' | 'sa-ma' = 'sa-pa';
+  private droneTonicMidi = 60;
+  private readonly maxVoices = 16;
   private masterInput: GainNode | null = null;
   private decks = new Map<DeckId, DeckChannel>();
   private deckParams: Record<DeckId, DeckParams> = {
@@ -218,6 +221,7 @@ export class SonaEngine {
   startDrone(midi: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.mixBus || this.drone) return;
+    this.droneTonicMidi = midi;
     const gain = ctx.createGain();
     gain.gain.value = this.droneGainValue();
     const filter = ctx.createBiquadFilter();
@@ -225,7 +229,7 @@ export class SonaEngine {
     filter.frequency.value = 1050;
     filter.Q.value = 0.4;
 
-    const multipliers = [1, 1.5, 2, 2.5];
+    const multipliers = this.droneMultipliers();
     const levels = [0.5, 0.2, 0.12, 0.05];
     const oscillators = multipliers.map((multiplier, index) => {
       const osc = ctx.createOscillator();
@@ -243,6 +247,7 @@ export class SonaEngine {
   }
 
   setDroneTonic(midi: number): void {
+    this.droneTonicMidi = midi;
     if (!this.drone || !this.ctx) return;
     const now = this.ctx.currentTime;
     this.drone.oscillators.forEach((osc, index) => {
@@ -252,6 +257,27 @@ export class SonaEngine {
         0.06,
       );
     });
+  }
+
+  /** Switch the just-intonation drone between Sa-Pa and Sa-Ma. */
+  setDroneMode(mode: 'sa-pa' | 'sa-ma'): void {
+    this.droneMode = mode;
+    if (!this.drone || !this.ctx) return;
+    const multipliers = this.droneMultipliers();
+    const now = this.ctx.currentTime;
+    const tonic = frequencyForMidi(this.droneTonicMidi, this.tuning);
+    this.drone.multipliers = multipliers;
+    this.drone.oscillators.forEach((osc, index) => {
+      osc.frequency.setTargetAtTime(tonic * multipliers[index], now, 0.08);
+    });
+  }
+
+  getDroneMode(): 'sa-pa' | 'sa-ma' {
+    return this.droneMode;
+  }
+
+  private droneMultipliers(): number[] {
+    return this.droneMode === 'sa-ma' ? [1, 4 / 3, 2, 8 / 3] : [1, 1.5, 2, 2.5];
   }
 
   setDroneLevel(db: number): void {
@@ -303,7 +329,7 @@ export class SonaEngine {
     if (!ctx || !destination) return;
     const start = Math.max(ctx.currentTime, when ?? ctx.currentTime);
     const frequency = frequencyForMidi(midi, this.tuning) * Math.pow(2, cents / 1200);
-    const samples = karplusStrong({
+    const samples = safePluck({
       frequency,
       sampleRate: ctx.sampleRate,
       duration: 2.4,
@@ -320,9 +346,19 @@ export class SonaEngine {
     filter.type = 'lowpass';
     filter.frequency.value = 5200;
     const gain = ctx.createGain();
-    gain.gain.value = Math.max(0.05, Math.min(1, velocity)) * 0.8;
+    const level = Math.max(0.05, Math.min(1, velocity)) * 0.8;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(level, start + 0.004);
+    gain.gain.setValueAtTime(level, start + 2.35);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.4);
     source.connect(filter).connect(gain).connect(destination);
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
     source.start(start);
+    source.stop(start + 2.4);
   }
 
   playChime(midi: number, velocity = 0.5): void {
@@ -637,7 +673,12 @@ export class SonaEngine {
   noteOn(midi: number, velocity = 0.8, preset: VoicePreset = 'synth', when?: number): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    if (this.voices.has(midi)) this.noteOff(midi, 0.02);
+    if (this.voices.has(midi)) {
+      this.noteOff(midi, 0.02);
+    } else if (this.voices.size >= this.maxVoices) {
+      const oldest = this.voices.keys().next().value;
+      if (typeof oldest === 'number') this.noteOff(oldest, 0.02);
+    }
     const start = Math.max(ctx.currentTime, when ?? ctx.currentTime);
     const voice = this.createVoice(midi, velocity, preset, start);
     if (voice) this.voices.set(midi, voice);

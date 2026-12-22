@@ -9,6 +9,7 @@
  */
 
 import { mulberry32 } from '../random';
+import { dcBlocker, fadeEdges, peakLimit } from '../dsp/voiceSafety';
 
 export interface PluckOptions {
   frequency: number;
@@ -260,9 +261,27 @@ export function tanpuraDrone({
   return output;
 }
 
+/**
+ * Click-safe waveguide pluck: edge ramps, DC removal and a static peak limit.
+ * This is what the live engine plays; the raw kernel stays available for tests.
+ */
+export function safePluck(options: PluckOptions): Float32Array {
+  const raw = karplusStrongWaveguide(options);
+  const faded = fadeEdges(raw, options.sampleRate, 2, 10);
+  const dc = dcBlocker(faded, options.sampleRate);
+  return peakLimit(dc, 0.95).samples;
+}
+
+/** Click-safe tanpura bed with DC removal and peak limiting. */
+export function safeTanpura(options: TanpuraOptions): Float32Array {
+  const sampleRate = options.sampleRate ?? 48000;
+  const raw = tanpuraDrone(options);
+  const faded = fadeEdges(raw, sampleRate, 8, 20);
+  return peakLimit(dcBlocker(faded, sampleRate), 0.95).samples;
+}
+
 /** Sum several buffers with optional per-voice gains. */
-export function mixVoices(voices: Float32Array[], gains?: number[]): Float32Array {
-  const length = voices.reduce((max, voice) => Math.max(max, voice.length), 0);
+export function mixVoices(voices: Float32Array[], gains?: number[]): Float32Array {  const length = voices.reduce((max, voice) => Math.max(max, voice.length), 0);
   const output = new Float32Array(length);
   voices.forEach((voice, index) => {
     const gain = gains?.[index] ?? 1;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Calculator, Music, Play, Sparkles, Waves } from 'lucide-react';
 import { Chord, getScale } from '../../lib/harmony';
 import type { TrackNote } from '../../lib/producer';
@@ -205,7 +205,9 @@ export function TheoryWorkbench({
   }, [noteEvents]);
 
   const raga = getRagaGraph(ragaId) ?? MELAKARTA_RAGAS[0];
-  const chordPcs = chord ? chord.notes : scale.intervals.map((interval) => mod(rootMidi + interval));
+  const chordPcs = chord
+    ? chord.notes.map((note) => mod(note - rootMidi))
+    : scale.intervals.map((interval) => mod(interval));
   const compatibility = useMemo(() => ragaChordCompatibility(raga, chordPcs), [raga, chordPcs]);
   const ranked = useMemo(() => rankRagasByChord(chordPcs, 4), [chordPcs]);
   const validation = useMemo(() => validateRagaGraph(raga), [raga]);
@@ -351,7 +353,7 @@ export function TheoryWorkbench({
             <button type="button" className="btn btn-soft btn-sm" onClick={() => onLoadMelody(pakadTracks)}>
               <Music size={12} /> Write pakad
             </button>
-            <span className="hint">Tonnetz root↔vadi · {tonnetzDistance(chord?.rootMidi ?? rootMidi, raga.vadi)}</span>
+            <span className="hint">Tonnetz root↔vadi · {tonnetzDistance(chord ? mod(chord.rootMidi - rootMidi) : 0, raga.vadi)}</span>
           </div>
         </div>
 
@@ -453,29 +455,31 @@ export function TheoryWorkbench({
               format={(value) => `${value} matras`}
             />
           </div>
-          <div
-            className="tala-grid"
-            style={{ gridTemplateColumns: `repeat(${tala.matras}, minmax(0, 1fr))` }}
-            aria-label={`${tala.name} with Euclidean E(${pulses}, ${tala.matras})`}
-          >
-            {euclidean.combined.map((value, index) => (
-              <span
-                key={index}
-                className={[
-                  'tala-cell',
-                  value > 0 ? 'is-hit' : '',
-                  tala.sam === index ? 'is-sam' : '',
-                  tala.khali.includes(index) ? 'is-khali' : '',
-                  tala.tali.includes(index) ? 'is-tali' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                style={{ opacity: 0.35 + value * 0.65 }}
-                title={`${index + 1} · ${tala.bols[index]}${tala.khali.includes(index) ? ' · khali' : ''}`}
-              >
-                {tala.bols[index]?.slice(0, 2)}
-              </span>
-            ))}
+          <div className="tala-grid-scroll">
+            <div
+              className="tala-grid"
+              style={{ '--matras': tala.matras } as CSSProperties}
+              aria-label={`${tala.name} with Euclidean E(${pulses}, ${tala.matras})`}
+            >
+              {euclidean.combined.map((value, index) => (
+                <span
+                  key={index}
+                  className={[
+                    'tala-cell',
+                    value > 0 ? 'is-hit' : '',
+                    tala.sam === index ? 'is-sam' : '',
+                    tala.khali.includes(index) ? 'is-khali' : '',
+                    tala.tali.includes(index) ? 'is-tali' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  style={{ opacity: 0.35 + value * 0.65 }}
+                  title={`${index + 1} · ${tala.bols[index]}${tala.khali.includes(index) ? ' · khali' : ''}`}
+                >
+                  {tala.bols[index]?.slice(0, 2)}
+                </span>
+              ))}
+            </div>
           </div>
           <div className="btn-row">
             <button

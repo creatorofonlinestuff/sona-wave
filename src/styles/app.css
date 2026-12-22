@@ -5271,8 +5271,14 @@ input[type='range']:active::-webkit-slider-thumb {
   gap: 10px;
 }
 
+.tala-grid-scroll {
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
 .tala-grid {
   display: grid;
+  grid-template-columns: repeat(var(--matras), minmax(0, 1fr));
   gap: 2px;
 }
 
@@ -5381,4 +5387,134 @@ input[type='range']:active::-webkit-slider-thumb {
 
 .saved-palette .icon-btn {
   align-self: center;
+}
+
+/* --- AI co-pilot --- */
+
+.spin {
+  animation: sona-spin 1s linear infinite;
+}
+
+@keyframes sona-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.copilot-prompt {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.copilot-prompt .text-input {
+  flex: 1 1 260px;
+}
+
+.copilot-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.copilot-chips .tag {
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+}
+
+.copilot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.copilot-card-item {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.copilot-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.copilot-item-head strong {
+  font-size: var(--text-sm);
+}
+
+.copilot-detail {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.copilot-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.copilot-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.copilot-note {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-inset);
+  font-size: var(--text-xs);
+}
+
+.copilot-note b {
+  color: var(--accent-warm);
+}
+
+.copilot-note small {
+  opacity: 0.65;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.copilot-note--more {
+  color: var(--text-tertiary);
+}
+
+.copilot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+}
+
+@media (max-width: 920px) {
+  .copilot-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 920px) {
+  .tala-grid {
+    grid-template-columns: repeat(var(--matras), 27px);
+    min-width: max-content;
+  }
 }
