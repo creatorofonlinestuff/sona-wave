@@ -98,7 +98,7 @@ const MODEL_NAMES: Record<Exclude<CopilotProviderId, 'local'>, string> = {
 };
 const DEFAULT_MODELS: Record<Exclude<CopilotProviderId, 'local'>, string> = {
   openrouter: 'openai/gpt-4o-mini',
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-flash-latest',
   openai: 'gpt-4o-mini',
   mistral: 'mistral-small-latest',
 };
