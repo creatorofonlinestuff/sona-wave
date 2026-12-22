@@ -24,10 +24,11 @@ vercel --prod            # production deploy
 - `/api/py/ai_producer` - deterministic mood-to-arrangement composer
 - `/api/produce` - production alias of the composer
 - `/api/copilot` - multi-provider AI co-pilot (OpenRouter → Gemini → OpenAI → Mistral → local `sonawave.copilot.v1`)
+- `/api/song-studio` - song generation cascade (Gemini → OpenAI → Mistral → OpenRouter → local `sonawave.songstudio.v1`, with a rolling circuit breaker and session-only BYOK)
 
 ## Environment variable names
 
-`OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_MODEL`, `GEMINI_MODEL`, `OPENAI_MODEL`, `MISTRAL_MODEL`, `VITE_HARMONY_ENDPOINT`, `VITE_AI_ENDPOINT`, `VITE_AI_MODEL` (all optional). Real values belong in `.env` only; `.env.example` lists names. Provider keys are server-side only - never prefix them with `VITE_`.
+`OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_MODEL`, `GEMINI_MODEL`, `OPENAI_MODEL`, `MISTRAL_MODEL`, `VITE_HARMONY_ENDPOINT`, `VITE_AI_ENDPOINT`, `VITE_AI_MODEL`, `VITE_SONG_STUDIO_ENDPOINT`, `SONG_STUDIO_TIMEOUT_MS`, `SONG_STUDIO_COOLDOWN_MS` (all optional). Real values belong in `.env` only; `.env.example` lists names. Provider keys are server-side only - never prefix them with `VITE_`.
 
 ## Conventions
 
@@ -44,3 +45,6 @@ vercel --prod            # production deploy
 - Session links are versioned and bounded (`MAX_SESSION_TOKEN` = 12 KB); every field from a hash is validated and clamped before use. Loop grooves travel as 32-step 4-bit envelopes, never raw PCM.
 - BYOK provider keys live in `sessionStorage` only (`sonawave.byok.v1`), are masked in the UI, never logged, and never override a configured server key. `.env` and `.env.*` stay gitignored; only `.env.example` is tracked.
 - No secrets in code, markdown or commits.
+- Song Studio copy is musician-facing only: no provider names, schemas or DSP vocabulary in the UI. `src/lib/songStudio.ts` holds the jargon list and `src/test/songStudioUi.test.tsx` enforces it on rendered output.
+- Song Studio songs round-trip through the bounded URL hash (`encodeStudioSong`/`decodeStudioSong`); provider output is untrusted and always passes `clampStudioSong` before use.
+- MIDI export extends the shared encoder with lyric meta events; WAV export prefers `OfflineAudioContext` and falls back to a pure JS mixdown so export never depends on Web Audio being present.
