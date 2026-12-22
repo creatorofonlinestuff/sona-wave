@@ -1,0 +1,460 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Link2, Music, Play, Sparkles, Square, Undo2, Wand2 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  ToggleGroup,
+  ToggleGroupItem,
+} from '../kit';
+import { getScale } from '../../lib/harmony';
+import { downloadBlob } from '../../lib/download';
+import { hashString } from '../../lib/random';
+import {
+  StudioSong,
+  analyzeStudioSong,
+  applyStudioFix,
+  studioHash,
+  studioMasking,
+  studioSongFromUrlHash,
+} from '../../lib/songStudio';
+import {
+  QUICK_CHIPS,
+  STUDIO_TALAS,
+  StudioGenerationResult,
+  generateStudioSong,
+  studioArcBars,
+  suggestedStudioFix,
+} from '../../lib/songStudioClient';
+import { getTala, scoreProsody } from '../../lib/physics/prosodySync';
+import { renderStudioWav, studioExportName, studioSongToMidi } from '../../lib/songStudioExport';
+import { ArcRibbon } from './ArcRibbon';
+import { StudioTrackGrid } from './StudioTrackGrid';
+import { useStudioPlayback } from './useStudioPlayback';
+
+interface Suggestion {
+  label: string;
+  song: StudioSong;
+}
+
+function suggestionFor(song: StudioSong): Suggestion | null {
+  const fix = suggestedStudioFix(song);
+  if (!fix) return null;
+  return { label: fix.label, song: applyStudioFix(song, fix) };
+}
+
+function initialSong(): StudioSong | null {
+  if (typeof window === 'undefined') return null;
+  return studioSongFromUrlHash(window.location.hash);
+}
+
+/**
+ * Song Studio: describe a mood, get a playable multi-part song, audition the
+ * current take against a suggested lift while it plays, and take the result
+ * out as a MIDI file or a rendered WAV.
+ */
+export function SongStudioPanel({ className }: { className?: string }) {
+  const [prompt, setPrompt] = useState('Monsoon Yaman fusion with sitar and bansuri');
+  const [talaId, setTalaId] = useState('teentaal');
+  const [song, setSong] = useState<StudioSong | null>(initialSong);
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(() => {
+    const restored = initialSong();
+    return restored ? suggestionFor(restored) : null;
+  });
+  const [previous, setPrevious] = useState<StudioSong | null>(null);
+  const [variant, setVariant] = useState<'current' | 'suggested'>('current');
+  const [generation, setGeneration] = useState<StudioGenerationResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeBar, setActiveBar] = useState(0);
+  const [exporting, setExporting] = useState<'midi' | 'wav' | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const mountedRef = useRef(true);
+  const lastWrittenHashRef = useRef('');
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const onHashChange = () => {
+      // Our own writes must not clobber the take that produced them.
+      if (window.location.hash === lastWrittenHashRef.current) return;
+      const restored = studioSongFromUrlHash(window.location.hash);
+      if (restored) {
+        setSong(restored);
+        setSuggestion(suggestionFor(restored));
+        setPrevious(null);
+        setVariant('current');
+        setActiveBar(0);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const audible = variant === 'suggested' && suggestion ? suggestion.song : song;
+  const playback = useStudioPlayback(audible);
+
+  const masking = useMemo(() => (audible ? studioMasking(audible) : null), [audible]);
+  const bars = useMemo(
+    () => (audible ? studioArcBars(audible, masking?.mudZone ?? 0) : []),
+    [audible, masking],
+  );
+  const analysis = useMemo(() => (audible ? analyzeStudioSong(audible) : null), [audible]);
+  const prosody = useMemo(
+    () =>
+      scoreProsody(audible?.lyrics[0]?.text ?? '', {
+        tala: getTala(talaId),
+        subdivision: 2,
+      }),
+    [audible, talaId],
+  );
+  const active = bars[Math.min(activeBar, Math.max(0, bars.length - 1))];
+
+  const writeHash = useCallback((next: StudioSong) => {
+    if (typeof window === 'undefined') return;
+    const hash = studioHash(window.location.hash, next);
+    lastWrittenHashRef.current = `#${hash}`;
+    window.location.hash = hash;
+  }, []);
+
+  const generate = useCallback(
+    async (rawPrompt?: string) => {
+      const text = (rawPrompt ?? prompt).trim();
+      if (!text) return;
+      setBusy(true);
+      setError(null);
+      const seed = hashString(`${text}|${talaId}`) % 2_147_483_647;
+      const result = await generateStudioSong({
+        prompt: text,
+        talaId,
+        context: { seed },
+      });
+      if (!mountedRef.current) return;
+      setGeneration(result);
+      setSong(result.song);
+      setSuggestion(suggestionFor(result.song));
+      setPrevious(null);
+      setVariant('current');
+      setActiveBar(0);
+      setBusy(false);
+      writeHash(result.song);
+    },
+    [prompt, talaId, writeHash],
+  );
+
+  const applyNudge = () => {
+    if (!suggestion) return;
+    setPrevious(song);
+    setSong(suggestion.song);
+    setSuggestion(suggestionFor(suggestion.song));
+    setVariant('current');
+    writeHash(suggestion.song);
+  };
+
+  const revertNudge = () => {
+    if (!previous) return;
+    setSong(previous);
+    setSuggestion(suggestionFor(previous));
+    setPrevious(null);
+    setVariant('current');
+    writeHash(previous);
+  };
+
+  const exportMidi = () => {
+    if (!audible) return;
+    setExporting('midi');
+    setError(null);
+    try {
+      const bytes = studioSongToMidi(audible);
+      downloadBlob(new Blob([bytes], { type: 'audio/midi' }), studioExportName(audible, 'mid'));
+    } catch {
+      setError('The MIDI file could not be prepared in this browser.');
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const exportWav = async () => {
+    if (!audible) return;
+    setExporting('wav');
+    setProgress(0);
+    setError(null);
+    try {
+      const blob = await renderStudioWav(audible, {
+        onProgress: (ratio) => {
+          if (mountedRef.current) setProgress(ratio);
+        },
+      });
+      downloadBlob(blob, studioExportName(audible, 'wav'));
+    } catch {
+      setError('The audio could not be rendered in this browser.');
+    } finally {
+      if (mountedRef.current) setExporting(null);
+    }
+  };
+
+  const copyLink = async () => {
+    if (!audible) return;
+    writeHash(audible);
+    const hash = window.location.hash.replace(/^#/, '');
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}#${hash}`);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <section className={`card ${className ?? ''}`} aria-labelledby="song-studio-title">
+      <div className="card-head">
+        <div>
+          <span className="eyebrow">Full song · words · parts · takes</span>
+          <h2 className="card-title" id="song-studio-title">
+            Song Studio
+          </h2>
+          <p className="card-sub">
+            Hum a mood. Get a whole song back: flute, sitar, bass and tabla locked to a rhythm
+            cycle, with words that sit where they are easy to sing.
+          </p>
+        </div>
+        <Badge variant="accent">
+          <Sparkles size={10} /> {song ? `${song.sections.length} parts` : 'ready'}
+        </Badge>
+      </div>
+
+      <form
+        className="vibe-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void generate();
+        }}
+      >
+        <input
+          className="text-input"
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          aria-label="Describe the song you want"
+          placeholder="e.g. monsoon raga with sitar, flute and a slow tabla"
+        />
+        <Button type="submit" disabled={busy} aria-label="Write the song">
+          <Wand2 size={14} /> {busy ? 'Writing…' : 'Write the song'}
+        </Button>
+      </form>
+
+      <div className="tag-row" style={{ marginTop: 8 }}>
+        {QUICK_CHIPS.map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            className="tag tag--accent studio-chip"
+            onClick={() => {
+              setPrompt(chip.prompt.trim());
+              void generate(chip.prompt);
+            }}
+            disabled={busy}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="studio-controls">
+        <label className="sw-slider-label" htmlFor="studio-tala">
+          Rhythm cycle
+        </label>
+        <select
+          id="studio-tala"
+          className="text-input studio-select"
+          value={talaId}
+          onChange={(event) => setTalaId(event.target.value)}
+          aria-label="Rhythm cycle"
+        >
+          {STUDIO_TALAS.map((tala) => (
+            <option key={tala.id} value={tala.id}>
+              {tala.name} · {tala.matras} beats
+            </option>
+          ))}
+        </select>
+        {playback.playing ? (
+          <Badge variant="ok">
+            <Play size={9} /> Playing
+          </Badge>
+        ) : null}
+      </div>
+
+      {error ? (
+        <p className="hint" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {song && audible ? (
+        <div className="studio-result">
+          <div className="badge-row">
+            <Badge variant="accent">{audible.title}</Badge>
+            <Badge variant="ok">
+              {generation?.source === 'server' ? 'Fresh from the studio' : 'Made on this device'}
+            </Badge>
+            <Badge variant="outline">{audible.bpm} BPM</Badge>
+            <Badge variant="cool">{getScale(audible.scaleId).name}</Badge>
+            {analysis ? <Badge variant="warm">Shape {Math.round(analysis.score * 100)}</Badge> : null}
+          </div>
+
+          <div className="studio-transport">
+            <Button
+              size="sm"
+              variant="soft"
+              onClick={playback.toggle}
+              disabled={!playback.supported}
+              aria-label={playback.playing ? 'Stop playback' : 'Play the song'}
+            >
+              {playback.playing ? <Square size={12} /> : <Play size={12} />}
+              {playback.playing ? 'Stop' : 'Play'}
+            </Button>
+            <ToggleGroup
+              type="single"
+              value={variant}
+              onValueChange={(value) => {
+                if (value === 'current' || value === 'suggested') setVariant(value);
+              }}
+              aria-label="Compare the current take with the suggested lift"
+            >
+              <ToggleGroupItem value="current">Current</ToggleGroupItem>
+              <ToggleGroupItem value="suggested" disabled={!suggestion}>
+                Suggested lift
+              </ToggleGroupItem>
+            </ToggleGroup>
+            {suggestion ? (
+              <Button size="sm" variant="outline" onClick={applyNudge} aria-label="Keep this lift">
+                <Sparkles size={12} /> Keep this lift
+              </Button>
+            ) : null}
+            {previous ? (
+              <Button size="sm" variant="ghost" onClick={revertNudge} aria-label="Undo the lift">
+                <Undo2 size={12} /> Undo
+              </Button>
+            ) : null}
+          </div>
+
+          {suggestion ? (
+            <p className="hint">
+              {variant === 'suggested'
+                ? `Previewing: ${suggestion.label}.`
+                : `On deck: ${suggestion.label}. Toggle it while the song plays.`}
+            </p>
+          ) : (
+            <p className="hint">This take already sits where it wants to. Play it or export it.</p>
+          )}
+
+          <ArcRibbon bars={bars} activeBar={activeBar} onSelect={setActiveBar} />
+
+          {active ? (
+            <p className="studio-bar-readout" aria-live="polite">
+              <strong>
+                Bar {active.bar + 1} · {active.section}
+              </strong>{' '}
+              · {Math.round(active.energy * 100)}% energy
+              {active.isHook ? ' · the hook lands here' : ''}
+              {active.crowding > 0.28 ? ' · the middle is crowded here' : ''}
+            </p>
+          ) : null}
+
+          <div className="studio-columns">
+            <div>
+              <h3 className="studio-subtitle">
+                <Music size={13} /> Parts
+              </h3>
+              <StudioTrackGrid song={audible} />
+            </div>
+            <div>
+              <h3 className="studio-subtitle">
+                <Sparkles size={13} /> Words
+              </h3>
+              <div className="studio-lyrics">
+                {audible.lyrics.length > 0 ? (
+                  audible.lyrics.map((line) => (
+                    <p className="studio-lyric" key={`${line.section}-${line.text}`}>
+                      <span className="studio-lyric-section">{line.section}</span>
+                      {line.text}
+                    </p>
+                  ))
+                ) : (
+                  <p className="hint">This take is instrumental.</p>
+                )}
+              </div>
+              <p className="hint">{prosody.issues[0]}</p>
+            </div>
+          </div>
+
+          <div className="badge-row" style={{ marginTop: 10 }}>
+            <Button size="sm" variant="outline" onClick={exportMidi} disabled={exporting !== null} aria-label="Export MIDI file">
+              <Download size={12} /> {exporting === 'midi' ? 'Preparing…' : 'MIDI file'}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void exportWav()} disabled={exporting !== null} aria-label="Export WAV audio">
+              <Download size={12} /> {exporting === 'wav' ? `Rendering ${Math.round(progress * 100)}%` : 'WAV audio'}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void copyLink()} aria-label="Copy a link to this song">
+              <Link2 size={12} /> {copied ? 'Link copied' : 'Copy link'}
+            </Button>
+          </div>
+
+          {exporting === 'wav' ? (
+            <div
+              className="studio-progress"
+              role="progressbar"
+              aria-label="Rendering audio"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress * 100)}
+            >
+              <span style={{ width: `${Math.round(progress * 100)}%` }} />
+            </div>
+          ) : null}
+
+          <Card style={{ marginTop: 12 }}>
+            <CardHeader>
+              <CardTitle>What the room hears</CardTitle>
+              <CardDescription>
+                {masking && masking.mudZone > 0.28
+                  ? 'The low middle is crowded: lift the lead or soften the strings.'
+                  : 'The parts have room to breathe.'}{' '}
+                {analysis && analysis.dynamicLift > 0.15
+                  ? 'The chorus opens up.'
+                  : 'The chorus could open up more.'}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="badge-row">
+                <Badge variant="outline">{audible.tracks.length} parts</Badge>
+                <Badge variant="outline">
+                  {audible.tracks.reduce((sum, track) => sum + track.notes.length, 0)} notes
+                </Badge>
+                <Badge variant="cool">{prosody.tala.name} cycle</Badge>
+                <Badge variant="warm">{Math.round(prosody.score * 100)} word fit</Badge>
+                <Badge variant="outline">
+                  {generation ? `${Math.max(1, Math.round(generation.latencyMs))} ms` : 'ready'}
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      ) : (
+        <p className="hint">
+          Describe a mood or pick a chip. Song Studio writes the parts, the words and a take you
+          can lift in one click.
+        </p>
+      )}
+    </section>
+  );
+}

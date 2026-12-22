@@ -114,38 +114,62 @@ function buildTrack(name: string, channel: number, notes: MidiNote[]): Uint8Arra
   return result;
 }
 
+export interface MidiLyric {
+  tick: number;
+  text: string;
+}
+
 function buildConductorTrack(
   bpm: number,
   tempoEvents?: Array<{ tick: number; bpm: number }>,
+  lyrics?: MidiLyric[],
 ): Uint8Array {
   const writer = new ByteWriter();
   writer.ascii('MTrk');
   const lengthOffset = writer.length;
   writer.u32(0);
   const start = writer.length;
-  let lastTick = 0;
 
-  const meta = (tick: number, type: number, payload: number[]) => {
-    writer.vlv(Math.max(0, Math.round(tick) - lastTick));
-    writeMeta(writer, type, payload);
-    lastTick = Math.max(lastTick, Math.round(tick));
-  };
-
-  meta(0, 0x03, Array.from('SonaWave').map((char) => char.charCodeAt(0)));
-  meta(0, 0x58, [4, 2, 24, 8]);
-
+  const events: Array<{ tick: number; order: number; type: number; payload: number[] }> = [
+    { tick: 0, order: 0, type: 0x03, payload: Array.from('SonaWave').map((char) => char.charCodeAt(0)) },
+    { tick: 0, order: 1, type: 0x58, payload: [4, 2, 24, 8] },
+  ];
   const tempos = new Map<number, number>();
   for (const event of tempoEvents ?? []) {
     tempos.set(Math.max(0, Math.round(event.tick)), event.bpm);
   }
   if (!tempos.has(0)) tempos.set(0, bpm);
-  for (const [tick, tempo] of [...tempos.entries()].sort((a, b) => a[0] - b[0])) {
+  for (const [tick, tempo] of tempos) {
     const microsPerQuarter = Math.round(60_000_000 / Math.max(20, tempo));
-    meta(tick, 0x51, [
-      (microsPerQuarter >>> 16) & 0xff,
-      (microsPerQuarter >>> 8) & 0xff,
-      microsPerQuarter & 0xff,
-    ]);
+    events.push({
+      tick,
+      order: 2,
+      type: 0x51,
+      payload: [
+        (microsPerQuarter >>> 16) & 0xff,
+        (microsPerQuarter >>> 8) & 0xff,
+        microsPerQuarter & 0xff,
+      ],
+    });
+  }
+  // Lyric meta events (0xFF 0x05) carry UTF-8 text for karaoke-style display.
+  for (const lyric of lyrics ?? []) {
+    const text = String(lyric.text ?? '').slice(0, 120);
+    if (!text) continue;
+    events.push({
+      tick: Math.max(0, Math.round(lyric.tick)),
+      order: 3,
+      type: 0x05,
+      payload: Array.from(new TextEncoder().encode(text)),
+    });
+  }
+  events.sort((a, b) => a.tick - b.tick || a.order - b.order);
+
+  let lastTick = 0;
+  for (const event of events) {
+    writer.vlv(Math.max(0, event.tick - lastTick));
+    writeMeta(writer, event.type, event.payload);
+    lastTick = Math.max(lastTick, event.tick);
   }
 
   writer.vlv(0);
@@ -165,8 +189,9 @@ export function encodeMidi(
   bpm = 120,
   ppq = 480,
   tempoEvents?: Array<{ tick: number; bpm: number }>,
+  lyrics?: MidiLyric[],
 ): Uint8Array {
-  const chunks: Uint8Array[] = [buildConductorTrack(bpm, tempoEvents)];
+  const chunks: Uint8Array[] = [buildConductorTrack(bpm, tempoEvents, lyrics)];
   for (const track of tracks) chunks.push(buildTrack(track.name, track.channel, track.notes));
 
   const writer = new ByteWriter();

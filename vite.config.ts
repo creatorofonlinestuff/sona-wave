@@ -6,6 +6,18 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
+      output: {
+        // Keep the studio shell small by isolating the heavy vendors.
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
+          if (/[\\/]node_modules[\\/](fft\.js|ml-matrix|complex\.js|tonal|@tonaljs)[\\/]/.test(id)) {
+            return 'vendor-dsp';
+          }
+          if (/[\\/]node_modules[\\/]@noble[\\/]/.test(id)) return 'vendor-crypto';
+          return 'vendor';
+        },
+      },
       onwarn(warning, warn) {
         // @noble ships a `@__PURE__` annotation Rollup cannot interpret; it is a
         // dependency comment, not a problem in SonaWave's own modules.

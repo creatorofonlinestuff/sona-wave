@@ -9,16 +9,16 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:4174',
+    baseURL: 'http://localhost:4197',
     channel: 'msedge',
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'off',
   },
   webServer: {
-    command: 'npm run preview -- --port 4174 --strictPort',
-    url: 'http://localhost:4174',
-    reuseExistingServer: true,
+    command: 'npm run preview -- --port 4197 --strictPort',
+    url: 'http://localhost:4197',
+    reuseExistingServer: false,
     timeout: 120_000,
   },
   projects: [
