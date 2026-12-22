@@ -96,6 +96,8 @@ export interface CoPilotContext {
   seed?: number;
 }
 
+export type CoPilotRemoteProvider = 'openrouter' | 'gemini' | 'openai' | 'mistral';
+
 export interface CoPilotRequest {
   prompt?: string;
   context: CoPilotContext;
@@ -103,6 +105,8 @@ export interface CoPilotRequest {
   endpoint?: string;
   provider?: string;
   headers?: Record<string, string>;
+  /** Optional session-only key; passed to the server and never persisted. */
+  byok?: { provider: CoPilotRemoteProvider; key: string };
   timeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -535,6 +539,7 @@ export async function requestCoPilotSuggestions({
   endpoint,
   provider,
   headers,
+  byok,
   timeoutMs = 4500,
   signal,
 }: CoPilotRequest): Promise<CoPilotResponse> {
@@ -562,6 +567,7 @@ export async function requestCoPilotSuggestions({
         provider: provider ?? 'default',
         schema: 'sonawave.copilot.v1',
         responseFormat: 'json',
+        ...(byok && byok.key ? { byok: { provider: byok.provider, key: byok.key } } : {}),
       }),
       signal: signal ?? controller?.signal,
     });

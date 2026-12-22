@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { AudioLines, Music, Play, RefreshCw, Sparkles, Wand2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AudioLines, KeyRound, Music, Play, RefreshCw, Sparkles, Wand2 } from 'lucide-react';
 import {
   COPILOT_PROVIDER_LABELS,
   CoPilotContext,
@@ -9,7 +9,16 @@ import {
   CoPilotSuggestion,
   generateCoPilotSuggestions,
   requestCoPilotSuggestions,
+  type CoPilotRemoteProvider,
 } from '../../lib/aiCoPilot';
+import {
+  BYOK_PROVIDERS,
+  ByokCredential,
+  maskKey,
+  parseByokCredential,
+  readByok,
+  writeByok,
+} from '../../lib/byok';
 import { vibeBundleFromPrompt } from '../../lib/theme/vibeBundle';
 import type { StudioPalette } from '../../lib/palette';
 import type { TrackNote } from '../../lib/producer';
@@ -79,11 +88,45 @@ export function CoPilotPanel({
   const [latencyMs, setLatencyMs] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [byokProvider, setByokProvider] = useState<CoPilotRemoteProvider>('gemini');
+  const [byokKey, setByokKey] = useState('');
+  const [byokSaved, setByokSaved] = useState<ByokCredential | null>(null);
+  const [byokStatus, setByokStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = readByok(typeof window !== 'undefined' ? window.sessionStorage : null);
+    if (!saved) return;
+    setByokSaved(saved);
+    setByokProvider(saved.provider);
+    setByokKey(saved.key);
+  }, []);
+
+  const saveByok = () => {
+    const credential = parseByokCredential({ provider: byokProvider, key: byokKey });
+    if (!credential) {
+      setByokStatus('Enter a key of at least 8 characters.');
+      return;
+    }
+    writeByok(window.sessionStorage, credential);
+    setByokSaved(credential);
+    setByokStatus(`Saved for this tab · ${maskKey(credential.key)}`);
+  };
+
+  const clearByok = () => {
+    writeByok(window.sessionStorage, null);
+    setByokSaved(null);
+    setByokKey('');
+    setByokStatus('Removed from this tab.');
+  };
 
   const generate = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const response = await requestCoPilotSuggestions({ prompt, context });
+    const response = await requestCoPilotSuggestions({
+      prompt,
+      context,
+      byok: byokSaved ? { provider: byokSaved.provider, key: byokSaved.key } : undefined,
+    });
     setSuggestions(response.suggestions);
     setSource(response.source);
     setProvider(response.provider);
@@ -91,7 +134,7 @@ export function CoPilotPanel({
     setLatencyMs(response.latencyMs);
     setError(response.error ?? null);
     setLoading(false);
-  }, [prompt, context]);
+  }, [prompt, context, byokSaved]);
 
   const providerLabel = provider ? COPILOT_PROVIDER_LABELS[provider] : 'Provider';
   const badgeLabel =
@@ -165,6 +208,60 @@ export function CoPilotPanel({
         ))}
         {error ? <span className="hint">Provider unavailable · {error}</span> : null}
       </div>
+
+      <details className="byok-drawer">
+        <summary>
+          <KeyRound size={12} />
+          <span>AI provider key</span>
+          <span className="hint">
+            {byokSaved ? `session key · ${maskKey(byokSaved.key)}` : 'optional · session only'}
+          </span>
+        </summary>
+        <div className="byok-body">
+          <label className="field">
+            <span className="field-label">Provider</span>
+            <select
+              value={byokProvider}
+              onChange={(event) => setByokProvider(event.target.value as CoPilotRemoteProvider)}
+              aria-label="BYOK provider"
+            >
+              {BYOK_PROVIDERS.map((provider) => (
+                <option key={provider} value={provider}>
+                  {COPILOT_PROVIDER_LABELS[provider]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">API key</span>
+            <input
+              type="password"
+              className="text-input"
+              value={byokKey}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Paste a provider key"
+              aria-label="AI provider API key"
+              onChange={(event) => setByokKey(event.target.value)}
+            />
+          </label>
+          <div className="btn-row">
+            <button type="button" className="btn btn-soft btn-sm" onClick={saveByok}>
+              <KeyRound size={11} /> Save for this tab
+            </button>
+            {byokSaved ? (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={clearByok}>
+                Remove key
+              </button>
+            ) : null}
+          </div>
+          {byokStatus ? <p className="hint">{byokStatus}</p> : null}
+          <p className="hint">
+            Kept in sessionStorage only - never localStorage, disk or logs - and cleared when
+            the tab closes. A server key, when configured, always takes precedence.
+          </p>
+        </div>
+      </details>
 
       <div className="copilot-grid">
         {suggestions.map((suggestion) => (

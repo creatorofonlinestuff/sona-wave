@@ -28,7 +28,13 @@ import { buildNotationCard } from './lib/notation';
 import { buildStemPack } from './lib/stems';
 import { downloadBlob, slugify } from './lib/download';
 import { encodeWav } from './lib/wav';
-import { SharedSession, encodeSession, sessionFromUrlHash } from './lib/share';
+import {
+  SharedLoopPattern,
+  SharedPatch,
+  SharedSession,
+  encodeSession,
+  sessionFromUrlHash,
+} from './lib/share';
 import { SECTION_NAMES, SongSection, songToMidiTracks } from './lib/song';
 import {
   Chord,
@@ -535,8 +541,16 @@ export default function App() {
     );
   }, [vibe, seed, progression, scaleId, rootMidi]);
 
+  const [sharedSessionExtras, setSharedSessionExtras] = useState<{
+    loop?: SharedLoopPattern;
+    patch?: SharedPatch;
+  } | null>(null);
+
   const restoreSharedSession = useCallback(
     (shared: SharedSession, message = 'Shared session restored') => {
+      setSharedSessionExtras(
+        shared.loop || shared.patch ? { loop: shared.loop, patch: shared.patch } : null,
+      );
       setScaleId(shared.scaleId);
       setRootMidi(shared.rootMidi);
       setTuning(shared.tuning);
@@ -1371,6 +1385,26 @@ export default function App() {
     return url;
   }, [sessionSnapshot, notify]);
 
+  const shareLoopSession = useCallback(
+    async (loop: SharedLoopPattern, patch: SharedPatch): Promise<string> => {
+      const snapshot: SharedSession = { ...sessionSnapshot, loop, patch };
+      const url = `${window.location.origin}${window.location.pathname}#s=${encodeSession(snapshot)}`;
+      try {
+        window.history.replaceState(null, '', url);
+      } catch {
+        /* history can be restricted in embedded views */
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        notify('Session link copied · loop groove and voice patch included');
+      } catch {
+        notify('Session link ready to copy');
+      }
+      return url;
+    },
+    [sessionSnapshot, notify],
+  );
+
   const updateSynth = useCallback((patch: Partial<SynthParams>) => {
     setSynth((previous) => ({ ...previous, ...patch }));
   }, []);
@@ -1746,6 +1780,8 @@ export default function App() {
               scalePcs={getScale(scaleId).intervals}
               talaPattern={arrangement.drums.tabla}
               sampleRate={sampleRate || 44100}
+              sharedSession={sharedSessionExtras}
+              onShareSession={shareLoopSession}
             />
           ) : null}
 

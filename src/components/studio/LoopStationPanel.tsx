@@ -6,15 +6,18 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { Download, Layers, Mic, Play, RefreshCw, Square, Trash2 } from 'lucide-react';
+import { Check, Download, Layers, Link2, Mic, Play, RefreshCw, Square, Trash2 } from 'lucide-react';
 import { downloadBlob } from '../../lib/download';
 import { getAudioContextConstructor } from '../../lib/audio/liveInput';
 import {
   LoopTrack,
   LoopTrackId,
+  MelodyVoice,
   buildLoopWavPack,
+  clipFromEnvelope,
   createLoopStation,
   loopLengthSamples,
+  loopPatternFromTracks,
   mixLoopTracks,
   renderMelodyLoop,
   renderSynthOverdubLoop,
@@ -23,6 +26,7 @@ import {
   trimLoop,
 } from '../../lib/loopStation';
 import { tetFrequency } from '../../lib/tuning';
+import type { SharedLoopPattern, SharedPatch } from '../../lib/share';
 import type { WavBitDepth } from '../../lib/wav';
 import { Badge } from '../kit';
 
@@ -48,6 +52,8 @@ export function LoopStationPanel({
   scalePcs,
   talaPattern,
   sampleRate = 44100,
+  sharedSession,
+  onShareSession,
 }: {
   className?: string;
   bpm: number;
@@ -55,13 +61,22 @@ export function LoopStationPanel({
   scalePcs: number[];
   talaPattern: number[];
   sampleRate?: number;
+  sharedSession?: { loop?: SharedLoopPattern; patch?: SharedPatch } | null;
+  onShareSession?: (
+    loop: SharedLoopPattern,
+    patch: SharedPatch,
+  ) => Promise<string | void> | string | void;
 }) {
   const [state, setState] = useState(() => createLoopStation({ bpm, sampleRate }));
   const [bitDepth, setBitDepth] = useState<WavBitDepth>(24);
+  const [melodyVoice, setMelodyVoice] = useState<MelodyVoice>('piano');
   const [playing, setPlaying] = useState(false);
   const [recording, setRecording] = useState(false);
   const [selected, setSelected] = useState<LoopTrackId>('tanpura');
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  const renderTimerRef = useRef(0);
 
   const audioRef = useRef<{ context: AudioContext; source: AudioBufferSourceNode } | null>(null);
   const recordRef = useRef<{
@@ -92,6 +107,45 @@ export function LoopStationPanel({
     }));
   }, [length]);
 
+  useEffect(() => {
+    if (!sharedSession) return;
+    if (sharedSession.patch?.melodyVoice) setMelodyVoice(sharedSession.patch.melodyVoice);
+    const loop = sharedSession.loop;
+    if (!loop) return;
+    setState((previous) => {
+      const sharedLength = loopLengthSamples(
+        loop.bpm,
+        loop.bars,
+        loop.sampleRate,
+        previous.beatsPerBar,
+      );
+      return {
+        ...previous,
+        bpm: loop.bpm,
+        bars: loop.bars,
+        sampleRate: loop.sampleRate,
+        tracks: previous.tracks.map((track) => {
+          const shared = loop.tracks.find((item) => item.id === track.id);
+          if (!shared) {
+            return { ...track, clip: null, muted: false, soloed: false, gainDb: 0 };
+          }
+          return {
+            ...track,
+            muted: shared.muted,
+            soloed: shared.soloed,
+            gainDb: shared.gainDb,
+            clip: clipFromEnvelope(
+              track.id,
+              shared.envelope,
+              sharedLength,
+              loop.sampleRate,
+            ),
+          };
+        }),
+      };
+    });
+  }, [sharedSession]);
+
   const stopPlayback = useCallback(() => {
     const audio = audioRef.current;
     audioRef.current = null;
@@ -121,6 +175,7 @@ export function LoopStationPanel({
 
   useEffect(
     () => () => {
+      window.clearTimeout(renderTimerRef.current);
       stopPlayback();
       stopRecording();
     },
@@ -215,38 +270,61 @@ export function LoopStationPanel({
     }
   };
 
+  const renderClipFor = (
+    id: LoopTrackId,
+    snapshot: { bpm: number; bars: number; sampleRate: number },
+  ): Float32Array =>
+    id === 'tanpura'
+      ? renderTanpuraLoop(saHz, snapshot.bpm, snapshot.bars, snapshot.sampleRate)
+      : id === 'tala'
+        ? renderTalaLoop(pattern, snapshot.bpm, snapshot.bars, snapshot.sampleRate)
+        : id === 'melody'
+          ? renderMelodyLoop(
+              scalePcs,
+              rootMidi,
+              snapshot.bpm,
+              snapshot.bars,
+              snapshot.sampleRate,
+              melodyVoice,
+            )
+          : renderSynthOverdubLoop(rootMidi, snapshot.bpm, snapshot.bars, snapshot.sampleRate);
+
   const fillTrack = (id: LoopTrackId) => {
-    const clip =
-      id === 'tanpura'
-        ? renderTanpuraLoop(saHz, state.bpm, state.bars, state.sampleRate)
-        : id === 'tala'
-          ? renderTalaLoop(pattern, state.bpm, state.bars, state.sampleRate)
-          : id === 'melody'
-            ? renderMelodyLoop(scalePcs, rootMidi, state.bpm, state.bars, state.sampleRate)
-            : renderSynthOverdubLoop(rootMidi, state.bpm, state.bars, state.sampleRate);
     setState((previous) => ({
       ...previous,
-      tracks: previous.tracks.map((track) => (track.id === id ? { ...track, clip } : track)),
+      tracks: previous.tracks.map((track) =>
+        track.id === id ? { ...track, clip: renderClipFor(id, previous) } : track,
+      ),
     }));
   };
 
+  /**
+   * Render one track per tick. A full Sitar bank is expensive on slow machines,
+   * so yielding between tracks keeps the click responsive instead of freezing
+   * the main thread for several seconds.
+   */
   const fillAll = () => {
     stopPlayback();
-    setState((previous) => ({
-      ...previous,
-      tracks: previous.tracks.map((track) => ({
-        ...track,
-        clip:
-          track.id === 'tanpura'
-            ? renderTanpuraLoop(saHz, previous.bpm, previous.bars, previous.sampleRate)
-            : track.id === 'tala'
-              ? renderTalaLoop(pattern, previous.bpm, previous.bars, previous.sampleRate)
-              : track.id === 'melody'
-                ? renderMelodyLoop(scalePcs, rootMidi, previous.bpm, previous.bars, previous.sampleRate)
-                : renderSynthOverdubLoop(rootMidi, previous.bpm, previous.bars, previous.sampleRate),
-      })),
-    }));
     setError(null);
+    window.clearTimeout(renderTimerRef.current);
+    setRendering(true);
+    const ids: LoopTrackId[] = ['tanpura', 'tala', 'melody', 'overdub'];
+    let index = 0;
+    const renderNext = () => {
+      if (index >= ids.length) {
+        setRendering(false);
+        return;
+      }
+      const id = ids[index++];
+      setState((previous) => ({
+        ...previous,
+        tracks: previous.tracks.map((track) =>
+          track.id === id ? { ...track, clip: renderClipFor(id, previous) } : track,
+        ),
+      }));
+      renderTimerRef.current = window.setTimeout(renderNext, 16);
+    };
+    renderTimerRef.current = window.setTimeout(renderNext, 16);
   };
 
   const updateTrack = (id: LoopTrackId, patch: Partial<LoopTrack>) => {
@@ -264,6 +342,24 @@ export function LoopStationPanel({
     });
     downloadBlob(new Blob([pack], { type: 'application/zip' }), 'sonawave-loop-pack.zip');
     setError(null);
+  };
+
+  const copySessionLink = async () => {
+    if (!onShareSession) return;
+    const loop = loopPatternFromTracks(
+      state.tracks,
+      state.bpm,
+      state.bars,
+      state.sampleRate,
+    );
+    const result = await onShareSession(loop, {
+      instrument: 'loop-station',
+      melodyVoice,
+    });
+    if (result !== undefined) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    }
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -322,9 +418,27 @@ export function LoopStationPanel({
         >
           <Mic size={12} /> {recording ? 'Stop recording' : 'Record overdub'}
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={fillAll}>
-          <RefreshCw size={12} /> Fill demo tracks
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          disabled={rendering}
+          onClick={fillAll}
+        >
+          <RefreshCw size={12} className={rendering ? 'spin' : undefined} />
+          {rendering ? 'Rendering…' : 'Fill demo tracks'}
         </button>
+        <div className="segmented" role="group" aria-label="Melody voice">
+          {(['piano', 'bansuri', 'sitar'] as MelodyVoice[]).map((voice) => (
+            <button
+              key={voice}
+              type="button"
+              aria-pressed={melodyVoice === voice}
+              onClick={() => setMelodyVoice(voice)}
+            >
+              {voice === 'piano' ? 'Piano' : voice === 'bansuri' ? 'Bansuri' : 'Sitar'}
+            </button>
+          ))}
+        </div>
         <div className="segmented" role="group" aria-label="WAV bit depth">
           {[16, 24].map((depth) => (
             <button
@@ -340,6 +454,12 @@ export function LoopStationPanel({
         <button type="button" className="btn btn-soft btn-sm" onClick={exportPack}>
           <Download size={12} /> WAV pack (.zip)
         </button>
+        {onShareSession ? (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void copySessionLink()}>
+            {copied ? <Check size={12} /> : <Link2 size={12} />}
+            {copied ? 'Session link copied' : 'Copy session link'}
+          </button>
+        ) : null}
       </div>
 
       <div className="loop-track-list">

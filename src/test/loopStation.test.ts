@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   buildLoopWavEntries,
   buildLoopWavPack,
+  clipFromEnvelope,
   createLoopStation,
+  envelopeForClip,
   loopLengthSamples,
+  loopPatternFromTracks,
   mixLoopTracks,
   overdubLoop,
   quantizeLoopSample,
@@ -101,6 +104,43 @@ describe('loop mixing and overdub', () => {
   });
 });
 
+describe('loop groove snapshots', () => {
+  it('quantises clips into bounded 0..15 envelopes', () => {
+    const clip = new Float32Array(1024);
+    for (let i = 0; i < 512; i++) clip[i] = 0.5;
+    for (let i = 512; i < 1024; i++) clip[i] = 0.05;
+    const envelope = envelopeForClip(clip, 8)!;
+    expect(envelope).toHaveLength(8);
+    expect(envelope.slice(0, 4).every((value) => value === 15)).toBe(true);
+    expect(envelope.slice(4).every((value) => value >= 0 && value < 15)).toBe(true);
+    expect(envelopeForClip(new Float32Array(64), 8)).toEqual(new Array(8).fill(0));
+    expect(envelopeForClip(null)).toBeNull();
+  });
+
+  it('snapshots track metadata and rebuilds a deterministic groove', () => {
+    const { state } = filled();
+    const pattern = loopPatternFromTracks(state.tracks, 120, 1, 44100, 16);
+    expect(pattern).toMatchObject({ bpm: 120, bars: 1, sampleRate: 44100 });
+    expect(pattern.tracks).toHaveLength(4);
+    expect(pattern.tracks[0].envelope).not.toBeNull();
+    expect(pattern.tracks[3].envelope).toBeNull();
+
+    const length = loopLengthSamples(120, 1, 44100);
+    const a = clipFromEnvelope('melody', [15, 0, 7, 0, 3], length, 44100)!;
+    const b = clipFromEnvelope('melody', [15, 0, 7, 0, 3], length, 44100)!;
+    expect(a).toHaveLength(length);
+    expect(Array.from(a.slice(0, 256))).toEqual(Array.from(b.slice(0, 256)));
+    let peak = 0;
+    for (const value of a) {
+      expect(Number.isFinite(value)).toBe(true);
+      peak = Math.max(peak, Math.abs(value));
+    }
+    expect(peak).toBeGreaterThan(0);
+    expect(peak).toBeLessThanOrEqual(0.6001);
+    expect(clipFromEnvelope('tala', null, length, 44100)).toBeNull();
+  });
+});
+
 describe('deterministic loop generators', () => {
   it('renders a bounded, repeatable tala loop', () => {
     const pattern = [1, 0, 0.5, 0, 1, 0, 0.5, 0];
@@ -123,6 +163,19 @@ describe('deterministic loop generators', () => {
     expect(a).toHaveLength(loopLengthSamples(120, 1, 44100));
     expect(Array.from(a.slice(2000, 2200))).toEqual(Array.from(b.slice(2000, 2200)));
     expect(a.some((value) => value !== 0)).toBe(true);
+  });
+
+  it('voices the melody as bansuri or sitar without changing the loop length', () => {
+    const length = loopLengthSamples(120, 1, 44100);
+    const piano = renderMelodyLoop([0, 2, 4, 7], 60, 120, 1, 44100, 'piano');
+    const flute = renderMelodyLoop([0, 2, 4, 7], 60, 120, 1, 44100, 'bansuri');
+    const strings = renderMelodyLoop([0, 2, 4, 7], 60, 120, 1, 44100, 'sitar');
+    expect(flute).toHaveLength(length);
+    expect(strings).toHaveLength(length);
+    expect(Array.from(flute.slice(0, 512))).not.toEqual(Array.from(piano.slice(0, 512)));
+    expect(Array.from(strings.slice(0, 512))).not.toEqual(Array.from(flute.slice(0, 512)));
+    expect(flute.some((value) => value !== 0)).toBe(true);
+    expect(strings.some((value) => value !== 0)).toBe(true);
   });
 });
 

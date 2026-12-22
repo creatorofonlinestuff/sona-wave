@@ -7,7 +7,13 @@
  * playback and microphone capture.
  */
 
-import { additivePiano, fmVoice, safeTanpura } from './musicMath/proceduralSynth';
+import {
+  additivePiano,
+  bansuri,
+  fmVoice,
+  safeTanpura,
+  sitar,
+} from './musicMath/proceduralSynth';
 import { tetFrequency } from './tuning';
 import { WavBitDepth, encodeWavPcm } from './wav';
 import { ZipEntry, createZip } from './zip';
@@ -175,13 +181,16 @@ export function renderTalaLoop(
   return normaliseTo(output, 0.8);
 }
 
-/** Deterministic plucked melody loop over the active scale pitch classes. */
+export type MelodyVoice = 'piano' | 'bansuri' | 'sitar';
+
+/** Deterministic melody loop over the active scale, voiced by piano, bansuri or sitar. */
 export function renderMelodyLoop(
   pitchClasses: number[],
   rootMidi: number,
   bpm: number,
   bars: number,
   sampleRate: number,
+  melodyVoice: MelodyVoice = 'piano',
 ): Float32Array {
   const length = loopLengthSamples(bpm, bars, sampleRate);
   const output = new Float32Array(length);
@@ -190,13 +199,38 @@ export function renderMelodyLoop(
   const step = Math.max(1, Math.round((secondsPerBeat(bpm) / 2) * sampleRate));
   for (let index = 0; index * step < length; index++) {
     const pc = contour[index % contour.length];
-    const voice = additivePiano({
-      frequency: tetFrequency(rootMidi + pc),
-      sampleRate,
-      duration: Math.min(1.6, (step * 1.8) / sampleRate),
-      velocity: 0.62,
-      partials: 10,
-    });
+    const frequency = tetFrequency(rootMidi + pc);
+    const duration = Math.min(1.6, (step * 1.8) / sampleRate);
+    const voice =
+      melodyVoice === 'bansuri'
+        ? bansuri({
+            frequency,
+            sampleRate,
+            duration,
+            breath: 0.32,
+            vibratoCents: 11,
+            meendCents: index % 2 === 0 ? 35 : -20,
+            meendTime: 0.18,
+            seed: index + 1,
+          })
+        : melodyVoice === 'sitar'
+          ? sitar({
+              frequency,
+              sampleRate,
+              duration,
+              tarabPcs: pcs,
+              tarabRootHz: tetFrequency(rootMidi),
+              jivari: 0.42,
+              tarabGain: 0.3,
+              seed: index + 1,
+            })
+          : additivePiano({
+              frequency,
+              sampleRate,
+              duration,
+              velocity: 0.62,
+              partials: 10,
+            });
     const start = index * step;
     for (let n = 0; n < voice.length; n++) output[(start + n) % length] += voice[n] * 0.55;
   }
@@ -238,6 +272,94 @@ export function renderSynthOverdubLoop(
     });
     const start = index * step;
     for (let n = 0; n < voice.length; n++) output[(start + n) % length] += voice[n];
+  });
+  return normaliseTo(output, 0.6);
+}
+
+export interface LoopPatternSnapshot {
+  bpm: number;
+  bars: number;
+  sampleRate: number;
+  tracks: Array<{
+    id: LoopTrackId;
+    muted: boolean;
+    soloed: boolean;
+    gainDb: number;
+    envelope: number[] | null;
+  }>;
+}
+
+/** Quantise a clip into a compact 0..15 per-step groove envelope. */
+export function envelopeForClip(clip: Float32Array | null, steps = 32): number[] | null {
+  if (!clip || clip.length === 0) return null;
+  const count = Math.max(4, Math.min(128, steps));
+  const raw = new Array<number>(count).fill(0);
+  let max = 0;
+  for (let step = 0; step < count; step++) {
+    const start = Math.floor((step / count) * clip.length);
+    const end = Math.max(start + 1, Math.floor(((step + 1) / count) * clip.length));
+    let energy = 0;
+    for (let i = start; i < Math.min(end, clip.length); i++) energy += clip[i] * clip[i];
+    const rms = Math.sqrt(energy / Math.max(1, end - start));
+    raw[step] = rms;
+    max = Math.max(max, rms);
+  }
+  if (max <= 1e-9) return raw.map(() => 0);
+  return raw.map((value) => Math.round(15 * Math.sqrt(value / max)));
+}
+
+/** Compact, URL-safe description of the current loop groove. */
+export function loopPatternFromTracks(
+  tracks: LoopTrack[],
+  bpm: number,
+  bars: number,
+  sampleRate: number,
+  steps = 32,
+): LoopPatternSnapshot {
+  return {
+    bpm,
+    bars,
+    sampleRate,
+    tracks: tracks.map((track) => ({
+      id: track.id,
+      muted: track.muted,
+      soloed: track.soloed,
+      gainDb: track.gainDb,
+      envelope: envelopeForClip(track.clip, steps),
+    })),
+  };
+}
+
+/**
+ * Rebuild a deterministic groove clip from an envelope. Each step is a short
+ * decaying harmonic hit (sustained for the drone), scaled by the stored 0..15
+ * amplitude, so a shared link restores the same rhythmic shape and mix state.
+ */
+export function clipFromEnvelope(
+  id: LoopTrackId,
+  envelope: number[] | null,
+  length: number,
+  sampleRate: number,
+): Float32Array | null {
+  if (!envelope || envelope.length === 0) return null;
+  const frames = Math.max(1, Math.round(length));
+  const output = new Float32Array(frames);
+  const base =
+    id === 'tanpura' ? 146.83 : id === 'tala' ? 196 : id === 'melody' ? 329.63 : 246.94;
+  const stepLength = frames / envelope.length;
+  envelope.forEach((amplitude, step) => {
+    if (!(amplitude > 0)) return;
+    const start = Math.round(step * stepLength);
+    const span = Math.min(frames, Math.round(stepLength * 1.4));
+    for (let n = 0; n < span; n++) {
+      const t = n / sampleRate;
+      const decay = id === 'tanpura' ? 0.4 : Math.exp(-t * 7);
+      const tone =
+        0.6 * Math.sin(2 * Math.PI * base * t) +
+        0.25 * Math.sin(2 * Math.PI * 2 * base * t) +
+        0.15 * Math.sin(2 * Math.PI * 3 * base * t);
+      output[(start + n) % frames] += (amplitude / 15) * decay * tone;
+    }
   });
   return normaliseTo(output, 0.6);
 }

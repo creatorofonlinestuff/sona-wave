@@ -261,6 +261,205 @@ export function tanpuraDrone({
   return output;
 }
 
+export interface BansuriOptions {
+  frequency: number;
+  sampleRate: number;
+  duration?: number;
+  /** Breath turbulence 0..1. */
+  breath?: number;
+  vibratoCents?: number;
+  vibratoHz?: number;
+  /** Meend glide: starting offset in cents that settles to the target. */
+  meendCents?: number;
+  meendTime?: number;
+  seed?: number;
+  amplitude?: number;
+}
+
+/**
+ * Bansuri bamboo flute: a jet-drive bore waveguide.
+ *
+ * A variable-length delay line (the bore) is excited by a nonlinear air-jet
+ * term `tanh(k(delayed + breath noise))`, damped by a one-pole loop filter and
+ * modulated by continuous meend and gamak (vibrato) in cents. The delay length
+ * changes every sample, so glides are true portamento rather than a pitch
+ * envelope on a fixed oscillator.
+ */
+export function bansuri({
+  frequency,
+  sampleRate,
+  duration = 2.4,
+  breath = 0.35,
+  vibratoCents = 8,
+  vibratoHz = 5.2,
+  meendCents = 0,
+  meendTime = 0.35,
+  seed = 1,
+  amplitude = 0.55,
+}: BansuriOptions): Float32Array {
+  const length = Math.max(1, Math.floor(duration * sampleRate));
+  const output = new Float32Array(length);
+  const base = Math.max(60, Math.min(frequency, sampleRate / 6));
+  const maxDelay = Math.ceil(sampleRate / 55) + 4;
+  const bore = new Float32Array(maxDelay);
+  const rng = mulberry32(seed);
+  const clampedBreath = Math.max(0, Math.min(1, breath));
+  const attack = Math.max(2, Math.round(0.025 * sampleRate));
+  const release = Math.max(2, Math.round(0.09 * sampleRate));
+  let write = 0;
+  let previous = 0;
+  let noiseLowpass = 0;
+
+  for (let n = 0; n < length; n++) {
+    const t = n / sampleRate;
+    const glide = meendCents * Math.max(0, 1 - t / Math.max(1e-3, meendTime));
+    const vibrato =
+      vibratoCents * Math.sin(2 * Math.PI * vibratoHz * t) * Math.min(1, t / 0.18);
+    const instant = base * Math.pow(2, (glide + vibrato) / 1200);
+    const delay = Math.max(2, Math.min(maxDelay - 3, sampleRate / instant));
+    const readPosition = write - delay;
+    const i0 = Math.floor(readPosition);
+    const fraction = readPosition - i0;
+    const a = bore[((i0 % maxDelay) + maxDelay) % maxDelay];
+    const b = bore[(((i0 + 1) % maxDelay) + maxDelay) % maxDelay];
+    const delayed = a + (b - a) * fraction;
+
+    const noise = rng() * 2 - 1;
+    noiseLowpass += 0.18 * (noise - noiseLowpass);
+    const jet = Math.tanh(2.4 * (delayed * 0.9 + noiseLowpass * clampedBreath * 0.7));
+    const loopFiltered = 0.55 * delayed + 0.45 * previous;
+    previous = delayed;
+    const loopValue = 0.32 * jet + 0.68 * loopFiltered * 0.995;
+    bore[write] = loopValue;
+    write = (write + 1) % maxDelay;
+
+    const envelope =
+      Math.min(1, n / attack) * (n > length - release ? (length - n) / release : 1);
+    output[n] =
+      (loopFiltered * 0.7 + jet * 0.2 + noiseLowpass * clampedBreath * 0.08) * envelope;
+  }
+
+  return peakLimit(dcBlocker(fadeEdges(output, sampleRate, 4, 14), sampleRate), amplitude)
+    .samples;
+}
+
+export interface SitarOptions {
+  frequency: number;
+  sampleRate: number;
+  duration?: number;
+  /** Raga pitch classes for the 13 sympathetic tarab strings. */
+  tarabPcs?: number[];
+  /** Root used to tune the tarab bank (defaults to the played frequency). */
+  tarabRootHz?: number;
+  /** Jivari bridge curvature 0..1. */
+  jivari?: number;
+  tarabGain?: number;
+  seed?: number;
+  amplitude?: number;
+}
+
+/** Frequencies of the 13 sympathetic strings, ascending from the root. */
+export function tarabStringFrequencies(
+  rootHz: number,
+  tarabPcs: number[],
+  count = 13,
+): number[] {
+  const pcs = tarabPcs.length > 0 ? tarabPcs : [0, 4, 7, 11];
+  const root = Math.max(30, rootHz);
+  const frequencies: number[] = [];
+  for (let string = 0; string < count; string++) {
+    const pc = pcs[string % pcs.length];
+    const octave = Math.floor(string / pcs.length);
+    let frequency = root * Math.pow(2, pc / 12) * Math.pow(2, octave);
+    while (frequency < 90) frequency *= 2;
+    while (frequency > 7000) frequency /= 2;
+    frequencies.push(frequency);
+  }
+  return frequencies.sort((a, b) => a - b);
+}
+
+/**
+ * Sitar with a jivari bridge and sympathetic tarab bank.
+ *
+ * The baj string is a Karplus-Strong waveguide; the curved bridge adds a
+ * tanh-style buzzing nonlinearity, and 13 tarab strings are tuned to the raga's
+ * swaras. Each tarab string is excited by the Goertzel correlation of the pluck
+ * at its own frequency, so strings that match harmonics of the played note ring
+ * louder than unrelated ones.
+ */
+export function sitar({
+  frequency,
+  sampleRate,
+  duration = 3.2,
+  tarabPcs = [0, 4, 7, 11],
+  tarabRootHz,
+  jivari = 0.45,
+  tarabGain = 0.35,
+  seed = 1,
+  amplitude = 0.6,
+}: SitarOptions): Float32Array {
+  const main = karplusStrongWaveguide({
+    frequency,
+    sampleRate,
+    duration,
+    damping: 0.9985,
+    brightness: 0.68,
+    pickPosition: 0.11,
+    seed,
+    amplitude: 0.75,
+  });
+  const length = main.length;
+  const output = new Float32Array(length);
+
+  // Jivari: asymmetric saturating bridge with a small high-pass buzz.
+  let previousShape = 0;
+  let highpass = 0;
+  const drive = 1 + Math.max(0, Math.min(1, jivari)) * 9;
+  for (let n = 0; n < length; n++) {
+    const shaped = Math.tanh(main[n] * drive) - Math.tanh(main[n] * 0.55);
+    highpass = 0.72 * highpass + 0.28 * (shaped - previousShape);
+    previousShape = shaped;
+    output[n] = shaped * 0.65 + highpass * 0.35;
+  }
+
+  // Tarab bank: 13 strings tuned to the raga.
+  const root = tarabRootHz && tarabRootHz > 0 ? tarabRootHz : frequency;
+  const strings = tarabStringFrequencies(root, tarabPcs, 13);
+  const tarab = new Float32Array(length);
+  const analysisWindow = Math.min(length, 8192);
+  strings.forEach((stringHz, stringIndex) => {
+    let real = 0;
+    let imaginary = 0;
+    for (let n = 0; n < analysisWindow; n++) {
+      const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / Math.max(1, analysisWindow - 1));
+      const angle = (2 * Math.PI * stringHz * n) / sampleRate;
+      real += main[n] * window * Math.cos(angle);
+      imaginary += main[n] * window * Math.sin(angle);
+    }
+    const excitation = Math.hypot(real, imaginary) / analysisWindow;
+    if (excitation <= 1e-7) return;
+    const decay = 2.4 + (stringIndex % 5) * 0.9;
+    for (let n = 0; n < length; n++) {
+      const t = n / sampleRate;
+      const envelope = Math.exp(-t / decay) * Math.min(1, t * 60);
+      tarab[n] +=
+        excitation *
+        envelope *
+        (0.65 * Math.sin(2 * Math.PI * stringHz * t) +
+          0.2 * Math.sin(2 * Math.PI * 2 * stringHz * t) * Math.exp(-t * 1.4));
+    }
+  });
+
+  let tarabPeak = 0;
+  for (let n = 0; n < length; n++) tarabPeak = Math.max(tarabPeak, Math.abs(tarab[n]));
+  const tarabScale = tarabPeak > 1e-9 ? tarabGain / tarabPeak : 0;
+  for (let n = 0; n < length; n++) {
+    output[n] = Math.max(-1, Math.min(1, output[n] + tarab[n] * tarabScale));
+  }
+  return peakLimit(dcBlocker(fadeEdges(output, sampleRate, 3, 20), sampleRate), amplitude)
+    .samples;
+}
+
 /**
  * Click-safe waveguide pluck: edge ramps, DC removal and a static peak limit.
  * This is what the live engine plays; the raw kernel stays available for tests.

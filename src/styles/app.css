@@ -5894,3 +5894,58 @@ input[type='range']:active::-webkit-slider-thumb {
     display: none;
   }
 }
+
+/* --- BYOK drawer (session-only provider key) --- */
+
+.byok-drawer {
+  margin-top: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.byok-drawer summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.byok-drawer summary::-webkit-details-marker {
+  display: none;
+}
+
+.byok-drawer[open] summary {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.byok-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 10px;
+  align-items: end;
+  padding: 10px 0;
+}
+
+.byok-body .btn-row,
+.byok-body .hint {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+  .byok-drawer summary {
+    min-height: 44px;
+  }
+
+  .byok-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .byok-body .btn {
+    min-height: 44px;
+  }
+}

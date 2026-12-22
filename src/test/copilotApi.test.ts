@@ -203,6 +203,70 @@ describe('/api/copilot multi-provider failover', () => {
     expect(JSON.stringify(envelope)).not.toContain(secret);
   });
 
+  it('uses a session BYOK key when the server has none, without echoing it', async () => {
+    const key = 'byok-secret-key-123456';
+    let upstreamUrl = '';
+    const fetchImpl: FetchLike = async (url) => {
+      upstreamUrl = url;
+      return geminiBody({ suggestions: [suggestion] });
+    };
+    const envelope = envelopeBody(
+      await handleCopilotRequest(
+        { context, byok: { provider: 'gemini', key } },
+        { env: {}, fetchImpl },
+      ),
+    );
+    expect(envelope.provider).toBe('gemini');
+    expect(upstreamUrl).toContain('generativelanguage.googleapis.com');
+    expect(upstreamUrl).toContain(encodeURIComponent(key));
+    expect(JSON.stringify(envelope)).not.toContain(key);
+  });
+
+  it('never lets BYOK override a configured server key', async () => {
+    const serverKey = 'server-key-abcdef';
+    const clientKey = 'client-key-abcdef';
+    let upstreamUrl = '';
+    const fetchImpl: FetchLike = async (url) => {
+      upstreamUrl = url;
+      return geminiBody({ suggestions: [suggestion] });
+    };
+    const envelope = envelopeBody(
+      await handleCopilotRequest(
+        { context, byok: { provider: 'gemini', key: clientKey } },
+        { env: { GEMINI_API_KEY: serverKey }, fetchImpl },
+      ),
+    );
+    expect(upstreamUrl).toContain(serverKey);
+    expect(upstreamUrl).not.toContain(clientKey);
+    expect(JSON.stringify(envelope)).not.toContain(serverKey);
+    expect(JSON.stringify(envelope)).not.toContain(clientKey);
+  });
+
+  it('ignores malformed BYOK and scrubs a rejected BYOK key from errors', async () => {
+    const ignored = envelopeBody(
+      await handleCopilotRequest(
+        { context, byok: { provider: 'gemini', key: 'short' } },
+        { env: {}, fetchImpl: async () => ok({}) },
+      ),
+    );
+    expect(ignored.provider).toBe('local');
+
+    const key = 'byok-error-key-123456';
+    const failing: FetchLike = async () => {
+      throw new Error(`upstream rejected ${key}`);
+    };
+    const envelope = envelopeBody(
+      await handleCopilotRequest(
+        { context, byok: { provider: 'gemini', key } },
+        { env: {}, fetchImpl: failing },
+      ),
+    );
+    expect(envelope.provider).toBe('local');
+    expect(envelope.attempts[0].error).not.toContain(key);
+    expect(envelope.attempts[0].error).toContain('[redacted]');
+    expect(JSON.stringify(envelope)).not.toContain(key);
+  });
+
   it('rejects a non-object request body', async () => {
     const result = await handleCopilotRequest('not-an-object', { env: {} });
     expect(result.status).toBe(400);

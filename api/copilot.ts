@@ -153,11 +153,35 @@ export function clampCopilotContext(raw: unknown): CoPilotContext {
   return { scaleId, rootMidi, chordPcs, bpm, progression, seed };
 }
 
+export interface ByokKey {
+  provider: Exclude<CopilotProviderId, 'local'>;
+  key: string;
+}
+
+/** Validate an optional session-only key from the client; never logged. */
+export function parseByok(raw: unknown): ByokKey | null {
+  if (!isRecord(raw)) return null;
+  const provider =
+    typeof raw.provider === 'string'
+      ? PROVIDER_ORDER.find((candidate) => candidate === raw.provider)
+      : undefined;
+  const key = typeof raw.key === 'string' ? raw.key.replace(/[^\x21-\x7e]/g, '') : '';
+  if (!provider || key.length < 8 || key.length > 256) return null;
+  return { provider, key };
+}
+
 /** Keep configured secrets out of provider error strings and the response. */
-export function scrubSecrets(text: string, env: Record<string, string | undefined>): string {
+export function scrubSecrets(
+  text: string,
+  env: Record<string, string | undefined>,
+  extraSecrets: string[] = [],
+): string {
   let output = text;
   for (const name of Object.values(KEY_NAMES)) {
     const secret = env[name];
+    if (secret && secret.length >= 4) output = output.split(secret).join('[redacted]');
+  }
+  for (const secret of extraSecrets) {
     if (secret && secret.length >= 4) output = output.split(secret).join('[redacted]');
   }
   return output.replace(/([?&](?:key|api_key|api-key)=)[^&\s]+/gi, '$1[redacted]').slice(0, 180);
@@ -177,8 +201,11 @@ function configuredProviders(env: Record<string, string | undefined>): Exclude<C
 export function resolveProviderOrder(
   requested: unknown,
   env: Record<string, string | undefined>,
+  byokProvider?: Exclude<CopilotProviderId, 'local'>,
 ): Exclude<CopilotProviderId, 'local'>[] {
-  const available = configuredProviders(env);
+  const available = PROVIDER_ORDER.filter(
+    (provider) => Boolean(env[KEY_NAMES[provider]]?.trim()) || provider === byokProvider,
+  );
   if (typeof requested !== 'string') return available;
   const match = PROVIDER_ORDER.find((provider) => provider === requested);
   if (!match || !available.includes(match)) return available;
@@ -351,6 +378,12 @@ export async function handleCopilotRequest(
     return { status: 400, body: { error: 'Expected a JSON object body', schema: SCHEMA } };
   }
   const env = deps.env ?? process.env;
+  const byok = parseByok(body.byok);
+  // A session key only fills a missing server key; it never overrides one.
+  const effectiveEnv =
+    byok && !env[KEY_NAMES[byok.provider]]?.trim()
+      ? { ...env, [KEY_NAMES[byok.provider]]: byok.key }
+      : env;
   const now = deps.now ?? (() => Date.now());
   const started = now();
   const fetchImpl =
@@ -359,7 +392,7 @@ export async function handleCopilotRequest(
   const prompt =
     typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 600) : '';
   const context = clampCopilotContext(body.context);
-  const order = resolveProviderOrder(body.provider, env);
+  const order = resolveProviderOrder(body.provider, effectiveEnv, byok?.provider);
   const totalBudgetMs = clamp(deps.totalBudgetMs ?? 3800, 100, 10_000);
   const perProviderMs = clamp(deps.perProviderMs ?? 2200, 50, totalBudgetMs);
   const attempts: ProviderAttempt[] = [];
@@ -370,14 +403,22 @@ export async function handleCopilotRequest(
       attempts.push({ provider, ok: false, error: 'deadline exceeded', latencyMs: 0 });
       continue;
     }
-    const key = env[KEY_NAMES[provider]]!.trim();
+    const key = effectiveEnv[KEY_NAMES[provider]]!.trim();
     const attemptStart = now();
     const { signal, cancel } = timeoutSignal(Math.min(perProviderMs, remaining));
     try {
       const reply =
         provider === 'gemini'
-          ? await callGemini(key, env, prompt, context, fetchImpl, signal)
-          : await callOpenAiStyle(provider, key, env, prompt, context, fetchImpl, signal);
+          ? await callGemini(key, effectiveEnv, prompt, context, fetchImpl, signal)
+          : await callOpenAiStyle(
+              provider,
+              key,
+              effectiveEnv,
+              prompt,
+              context,
+              fetchImpl,
+              signal,
+            );
       const suggestions = parseCoPilotResponse(parseProviderPayload(reply.payload), context);
       if (suggestions.length === 0) throw new Error('schema validation returned no playable suggestions');
       const latencyMs = now() - attemptStart;
@@ -399,7 +440,7 @@ export async function handleCopilotRequest(
       attempts.push({
         provider,
         ok: false,
-        error: scrubSecrets(raw, env),
+        error: scrubSecrets(raw, effectiveEnv, byok ? [byok.key] : []),
         latencyMs: now() - attemptStart,
       });
     } finally {

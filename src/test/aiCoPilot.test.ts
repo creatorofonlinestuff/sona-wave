@@ -150,6 +150,37 @@ describe('strict remote adapter', () => {
     expect(capturedHeaders.Authorization).toBe('Bearer server-side');
   });
 
+  it('forwards a session BYOK credential in the body, never a header', async () => {
+    let capturedBody = '';
+    let capturedHeaders: Record<string, string> = {};
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      capturedBody = String(init.body);
+      capturedHeaders = init.headers as Record<string, string>;
+      return jsonResponse({ suggestions: [remoteSuggestion] });
+    }) as unknown as typeof fetch;
+    await requestCoPilotSuggestions({
+      context,
+      fetchImpl,
+      byok: { provider: 'gemini', key: 'client-key-12345678' },
+    });
+    expect(JSON.parse(capturedBody).byok).toEqual({
+      provider: 'gemini',
+      key: 'client-key-12345678',
+    });
+    expect(JSON.stringify(capturedHeaders)).not.toContain('client-key-12345678');
+    expect(capturedHeaders.Authorization).toBeUndefined();
+  });
+
+  it('omits the BYOK field when no session key is supplied', async () => {
+    let capturedBody = '';
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      capturedBody = String(init.body);
+      return jsonResponse({ suggestions: [remoteSuggestion] });
+    }) as unknown as typeof fetch;
+    await requestCoPilotSuggestions({ context, fetchImpl });
+    expect(JSON.parse(capturedBody)).not.toHaveProperty('byok');
+  });
+
   it('falls back on rejection, non-OK and invalid schema', async () => {
     const rejected = (async () => {
       throw new Error('network down');
