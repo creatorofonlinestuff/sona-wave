@@ -16,6 +16,11 @@ import {
   SongCraftProfile,
   analyzeArrangementCraft,
 } from './songCraft';
+import {
+  MaskingReport,
+  harmonicPartials,
+  maskingOverlap,
+} from './physics/spectralAnalysis';
 
 export type StudioVoice = 'bansuri' | 'sitar' | 'piano' | 'bass' | 'percussion' | 'tanpura';
 
@@ -313,12 +318,37 @@ export function deterministicSong({
   };
 }
 
+/** MIDI note number to equal-tempered frequency in Hz. */
+export function midiToHz(midi: number): number {
+  return 440 * Math.pow(2, (Math.max(0, Math.min(127, midi)) - 69) / 12);
+}
+
+/**
+ * Critical-band collisions between the song's voices, derived from each
+ * track's first playable note and its harmonic series.
+ */
+export function studioMasking(song: StudioSong): MaskingReport {
+  const tracks = song.tracks
+    .map((track) => {
+      const note = track.notes[0];
+      return {
+        id: track.id,
+        level: note ? Math.max(0.05, note.velocity) : 0,
+        frequencies: note ? harmonicPartials(midiToHz(note.midi), 6) : [],
+      };
+    })
+    .filter((track) => track.frequencies.length > 0);
+  return maskingOverlap(tracks);
+}
+
 export function analyzeStudioSong(song: StudioSong): CraftAnalysis {
+  const masking = studioMasking(song);
   return analyzeArrangementCraft({
     bpm: song.bpm,
     scaleId: song.scaleId,
     sections: song.sections,
     trackCount: song.tracks.length,
+    physics: { mudMasking: masking.mudZone, overlap: masking.overlap },
   });
 }
 

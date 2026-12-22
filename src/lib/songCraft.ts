@@ -203,6 +203,12 @@ export interface CraftArrangement {
   scaleId: string;
   sections: ArrangementSection[];
   trackCount?: number;
+  /** Optional acoustic measurements from the physics suite. */
+  physics?: {
+    mudMasking?: number;
+    overlap?: number;
+    brightness?: number;
+  };
 }
 
 export type CraftFixKind =
@@ -244,6 +250,10 @@ export interface CraftAnalysis {
   hookBar: number;
   arc: number[];
   issues: CraftIssue[];
+  /** 250-800 Hz collision between voices, 0..1. */
+  mudMasking: number;
+  /** Perceived brightness, 0..1. */
+  brightness: number;
 }
 
 function clamp01(value: number): number {
@@ -308,6 +318,8 @@ export function analyzeArrangementCraft(arrangement: CraftArrangement): CraftAna
   }
   const maxHook = Math.max(...sections.map((section) => section.hook ?? 0));
   const maxDensity = Math.max(...densities);
+  const mudMasking = clamp01(arrangement.physics?.mudMasking ?? 0);
+  const brightness = clamp01(arrangement.physics?.brightness ?? 0);
   const issues: CraftIssue[] = [];
 
   if (dynamicLift < 0.12 || maxAmplitude - minAmplitude < 0.15) {
@@ -392,6 +404,21 @@ export function analyzeArrangementCraft(arrangement: CraftArrangement): CraftAna
     });
   }
 
+  if (mudMasking > 0.3) {
+    issues.push({
+      id: 'mud-masking',
+      severity: 'warn',
+      title: 'The middle turns to mud',
+      detail: 'Bass, strings and pad all fight for the same air around the verse.',
+      fix: {
+        kind: 'thin-midrange',
+        label: 'Clear the middle',
+        detail: 'Lift the lead an octave, soften the strings and ease the bass.',
+        patch: { octaveShift: 1, velocityScale: { sitar: 0.82, bass: 0.88 } },
+      },
+    });
+  }
+
   const penalty = issues.reduce(
     (sum, issue) => sum + (issue.severity === 'fix' ? 0.1 : issue.severity === 'warn' ? 0.06 : 0.03),
     0,
@@ -409,5 +436,7 @@ export function analyzeArrangementCraft(arrangement: CraftArrangement): CraftAna
     hookBar: hookBar.bar,
     arc,
     issues,
+    mudMasking,
+    brightness,
   };
 }
