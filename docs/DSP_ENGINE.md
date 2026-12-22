@@ -191,7 +191,7 @@ the 95th minus 10th percentile.
 
 ```
 npx tsc --noEmit
-npx vitest run --reporter=dot --silent   # 619 tests across 71 files
+npx vitest run --reporter=dot --silent   # 642 tests across 73 files
 npm run build
 ```
 
@@ -246,3 +246,35 @@ three little-endian bytes of `round(x·(2^23−1))` for `x ≥ 0` and
 keeps its historical truncation semantics. The loop ZIP contains `master.wav`,
 one stereo stem per captured track, `loop.json` and a README, all sharing the
 same length, sample rate and bit depth for drag-and-drop into a DAW.
+
+## Bansuri and Sitar physical models
+
+**Bansuri** is a jet-drive bore waveguide. The bore is a delay line of
+`D(t) = fs / f(t)` samples with linear fractional read, where
+`f(t) = f0 · 2^((meend(t) + gamak(t))/1200)`, `meend(t)` decays from its start
+offset to zero over the glide time and `gamak(t)` is a raised-sine vibrato.
+The loop is `y[n] = 0.32·tanh(k(d[n] + b[n])) + 0.68·LP(d[n])·0.995`, with
+`LP` a one-pole damping filter and `b[n]` low-passed breath noise. Because the
+delay length changes every sample, meend is a true portamento rather than a
+pitch envelope on a fixed oscillator.
+
+**Sitar** starts from the Karplus-Strong baj string, then passes it through a
+jivari bridge `j(x) = tanh(Dx) − tanh(0.55x)` mixed with its high-passed
+derivative. Thirteen sympathetic tarab strings are tuned by
+`tarabStringFrequencies(root, ragaPcs)` (raga pitch classes repeated across
+octaves, folded into 90–7000 Hz). Each string's excitation is the windowed
+Goertzel correlation `E_k = |Σ x[n]w[n]e^(−iω_k n)| / N` of the pluck, and it
+rings as `E_k · e^(−t/τ_k) · (0.65 sin ω_k t + 0.2 sin 2ω_k t · e^(−1.4t))`.
+Strings that match harmonics of the played note therefore receive more
+excitation and ring louder, which is the defining tarab behaviour.
+
+## Bounded session sharing
+
+`share.ts` keeps `v: 1` and adds optional `loop` and `patch` fields. Loop clips
+are reduced to 32-step 4-bit RMS envelopes (`0..15`, square-root compressed),
+plus mute/solo/gain and the loop's BPM/bars/sample rate; raw PCM never enters a
+URL. The compact form is a hex string per track, so four tracks cost at most
+128 characters. Decoding clamps BPM to 20–320, bars to 1–8, sample rate to
+8–192 kHz, gain to −24..+6 dB, drops unknown or duplicate track ids and rejects
+tokens above 12 KB. A malformed loop field is dropped while the harmonic
+session still restores.

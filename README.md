@@ -111,6 +111,10 @@ Chord tones glow amber on the keyboard while a chord or the sequencer plays.
 | **Voice safety** cosine edge ramps · one-pole DC blocker · static peak limiter · oldest-note stealing | Click-free dense polyphony |
 | **Loop station** 4 tracks locked to BPM/tala · wrapped overdub · mute/solo/gain | 16/24-bit WAV master + aligned stems |
 | **Spectral worklet** 4096 FFT · 22-Shruti chroma · hysteresis + median/EMA pitch lock | Live swara / raga tracking |
+| **Bansuri** variable bore delay · nonlinear jet · meend/gamak in cents | Expressive microtonal flute |
+| **Sitar** jivari bridge · 13-string tarab bank tuned to the raga | Sympathetic resonance |
+| **Loop-aware session links** 32-step groove envelopes · mixer · voice patch · 12 KB cap | 1-click collaboration |
+| **BYOK** sessionStorage-only provider key · server keys take precedence | Live co-pilot without server keys |
 
 Every insight is written in plain language first; the equations live in an optional disclosure. The full derivations and invariants for the newer music-math layer are in [docs/MUSIC_MATH.md](docs/MUSIC_MATH.md).
 
@@ -135,7 +139,8 @@ src/
     mathMusic.ts       Markov, Euclidean, logistic, L-system, golden models
     arpeggiator.ts     poly arp modes, raga contours and Pakad phrases
     song.ts            song sections, duration and MIDI tempo-map assembly
-    share.ts           compact URL session snapshots
+    share.ts           compact URL session snapshots incl. loop grooves and voice patch
+    byok.ts            sessionStorage-only provider key validation and masking
     analysis.ts        FFT, chroma key detection, BPM, HPS pitch, cents offset, spectrum
     musicCheck.ts      harmony, melody, mix and spectral audit rules
     itCheck.ts         Web Audio, MIDI, storage, API and transport diagnostics
@@ -192,6 +197,7 @@ Copy `.env.example` to `.env`. Everything is optional.
 | `VITE_HARMONY_ENDPOINT` | Override the harmony endpoint URL |
 | `VITE_AI_ENDPOINT` | Optional client override for the co-pilot endpoint (defaults to `/api/copilot`; provider keys stay server-side) |
 | `VITE_AI_MODEL` | Optional model hint forwarded to that endpoint |
+| BYOK drawer | Optional per-tab provider key in `sessionStorage` (`sonawave.byok.v1`); a configured server key always takes precedence |
 
 ## Deployment
 
