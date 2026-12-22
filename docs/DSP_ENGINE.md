@@ -191,7 +191,7 @@ the 95th minus 10th percentile.
 
 ```
 npx tsc --noEmit
-npx vitest run --reporter=dot --silent   # 597 tests across 68 files
+npx vitest run --reporter=dot --silent   # 619 tests across 71 files
 npm run build
 ```
 
@@ -228,3 +228,21 @@ message port is closed, and `source.disconnect(node)`, `node.disconnect()` and
 `sink.disconnect()` run exactly once on dispose. Without worklet support the
 component falls back to a throttled main-thread STFT and labels that path in
 the UI instead of pretending it is off-thread.
+
+## Loop station and lossless WAV delivery
+
+The loop length is exact: `L = round(60/bpm × beatsPerBar × bars × sampleRate)`.
+A 16th-note grid is `g = (60/bpm)/4 × sampleRate`, and recorded/quantised
+positions snap to `round(sample/g)·g`. Overdubs wrap with
+`out[(offset + i) mod L] += input[i]·gain` and are limited to [-1, 1]; mute,
+solo and gain are applied only at mix time, never to the stored clips, so the
+same take can be re-mixed without destruction. Playback is one looping
+`AudioBufferSourceNode` at exactly `L` samples, which keeps every track
+sample-aligned.
+
+`encodeWavPcm` writes RIFF/WAVE PCM at 16 or 24 bits. The 24-bit path stores
+three little-endian bytes of `round(x·(2^23−1))` for `x ≥ 0` and
+`round(x·2^23)` for `x < 0`, so −1.0 is exactly representable; the 16-bit path
+keeps its historical truncation semantics. The loop ZIP contains `master.wav`,
+one stereo stem per captured track, `loop.json` and a README, all sharing the
+same length, sample rate and bit depth for drag-and-drop into a DAW.
