@@ -280,7 +280,7 @@ async function callOpenAiStyle(
         { role: 'user', content: userPrompt(prompt, context) },
       ],
       temperature: 0.4,
-      max_tokens: 600,
+      max_tokens: 900,
       response_format: { type: 'json_object' },
     }),
     signal,
@@ -316,7 +316,7 @@ async function callGemini(
       ],
       generationConfig: {
         temperature: 0.4,
-        maxOutputTokens: 420,
+        maxOutputTokens: 900,
         responseMimeType: 'application/json',
       },
     }),

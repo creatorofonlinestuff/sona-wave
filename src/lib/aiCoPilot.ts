@@ -462,24 +462,110 @@ function parseTala(raw: unknown): CoPilotTala | undefined {
   };
 }
 
+const KIND_ALIASES: Array<[RegExp, CoPilotKind]> = [
+  [/graha|bhedam?/, 'graha-bhedam'],
+  [/reharm|harmon/, 'reharmonize'],
+  [/tala|rhythm|groove/, 'tala-variation'],
+  [/patch|timbre|synth|sound/, 'patch'],
+  [/drone|tanpura|shruti/, 'drone'],
+];
+
+/** Accept canonical kinds, provider spellings, or infer from the payload. */
+function normalizeKind(value: unknown, item: Record<string, unknown>): CoPilotKind | null {
+  if (typeof value === 'string') {
+    const text = value.toLowerCase().trim();
+    if ((KINDS as string[]).includes(text)) return text as CoPilotKind;
+    for (const [pattern, kind] of KIND_ALIASES) {
+      if (pattern.test(text)) return kind;
+    }
+  }
+  if (isRecord(item.tala)) return 'tala-variation';
+  if (isRecord(item.patch)) return 'patch';
+  if (isRecord(item.drone)) return 'drone';
+  if (Array.isArray(item.chordPcs)) return 'reharmonize';
+  if (Array.isArray(item.notes ?? item.melody ?? item.pattern)) return 'graha-bhedam';
+  return null;
+}
+
+/**
+ * Coerce provider note shapes into the local note contract: objects with
+ * aliases (pitch/start/dur/vel), [step, midi, length, velocity] tuples, bare
+ * MIDI numbers, step-keyed maps, or a chord-only suggestion.
+ */
+function normalizeNotes(raw: unknown, item: Record<string, unknown>): CoPilotNote[] {
+  const notes: CoPilotNote[] = [];
+  const push = (note: CoPilotNote | null) => {
+    if (note) notes.push(note);
+  };
+  const fromRecord = (entry: Record<string, unknown>, index: number) =>
+    push(
+      parseNote({
+        step: entry.step ?? entry.start ?? entry.position ?? entry.tick ?? index,
+        midi: entry.midi ?? entry.pitch ?? entry.note ?? entry.midiNote,
+        length: entry.length ?? entry.duration ?? entry.dur ?? 1,
+        velocity: entry.velocity ?? entry.vel ?? entry.volume ?? 80,
+      }),
+    );
+  if (Array.isArray(raw)) {
+    raw.forEach((entry, index) => {
+      if (Array.isArray(entry)) {
+        push(parseNote({ step: entry[0], midi: entry[1], length: entry[2], velocity: entry[3] }));
+      } else if (typeof entry === 'number') {
+        push(parseNote({ step: index, midi: entry, length: 1, velocity: 80 }));
+      } else if (isRecord(entry)) {
+        fromRecord(entry, index);
+      }
+    });
+  } else if (isRecord(raw)) {
+    for (const [key, value] of Object.entries(raw)) {
+      const step = Number(key);
+      if (isRecord(value)) fromRecord({ ...value, step: value.step ?? (Number.isFinite(step) ? step : 0) }, 0);
+      else if (typeof value === 'number') push(parseNote({ step: Number.isFinite(step) ? step : 0, midi: value }));
+    }
+  }
+  if (notes.length === 0 && Array.isArray(item.chordPcs)) {
+    item.chordPcs.forEach((pc, index) => {
+      if (typeof pc !== 'number' || !Number.isFinite(pc)) return;
+      push(parseNote({ step: index * 2, midi: 60 + (((Math.round(pc) % 12) + 12) % 12), length: 2, velocity: 70 }));
+    });
+  }
+  if (notes.length === 0 && typeof item.midi === 'number') {
+    push(parseNote({ step: 0, midi: item.midi }));
+  }
+  return notes.slice(0, 32);
+}
+
+function normalizeSuggestionItem(raw: unknown): Record<string, unknown> | null {
+  if (!isRecord(raw)) return null;
+  const kind = normalizeKind(raw.kind ?? raw.type ?? raw.suggestionType, raw);
+  if (!kind) return null;
+  return {
+    ...raw,
+    kind,
+    notes: normalizeNotes(raw.notes ?? raw.melody ?? raw.pattern, raw),
+  };
+}
+
 /** Strictly validate a remote payload into the local suggestion schema. */
 export function parseCoPilotResponse(raw: unknown, context: CoPilotContext): CoPilotSuggestion[] {
-  const list = Array.isArray(raw)
+  const list: unknown[] = Array.isArray(raw)
     ? raw
     : isRecord(raw) && Array.isArray(raw.suggestions)
       ? raw.suggestions
-      : [];
+      : isRecord(raw) && isRecord(raw.suggestions)
+        ? Object.values(raw.suggestions)
+        : isRecord(raw) && raw.suggestion !== undefined
+          ? [raw.suggestion]
+          : isRecord(raw) && (raw.kind !== undefined || raw.notes !== undefined || raw.chordPcs !== undefined)
+            ? [raw]
+            : [];
   const seen = new Set<string>();
   const parsed: CoPilotSuggestion[] = [];
-  for (const item of list) {
-    if (!isRecord(item)) continue;
-    const kind = typeof item.kind === 'string' && (KINDS as string[]).includes(item.kind)
-      ? (item.kind as CoPilotKind)
-      : null;
-    if (!kind) continue;
-    const notes = Array.isArray(item.notes)
-      ? item.notes.map(parseNote).filter((note): note is CoPilotNote => note !== null)
-      : [];
+  for (const rawItem of list) {
+    const item = normalizeSuggestionItem(rawItem);
+    if (!item) continue;
+    const kind = item.kind as CoPilotKind;
+    const notes = Array.isArray(item.notes) ? (item.notes as CoPilotNote[]) : [];
     if (notes.length === 0) continue;
     const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : `${kind} suggestion`;
     let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `remote-${kind}`;
