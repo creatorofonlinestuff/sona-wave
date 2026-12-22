@@ -98,7 +98,7 @@ const MODEL_NAMES: Record<Exclude<CopilotProviderId, 'local'>, string> = {
 };
 const DEFAULT_MODELS: Record<Exclude<CopilotProviderId, 'local'>, string> = {
   openrouter: 'openai/gpt-4o-mini',
-  gemini: 'gemini-flash-latest',
+  gemini: 'gemini-flash-lite-latest',
   openai: 'gpt-4o-mini',
   mistral: 'mistral-small-latest',
 };
@@ -316,7 +316,7 @@ async function callGemini(
       ],
       generationConfig: {
         temperature: 0.4,
-        maxOutputTokens: 1600,
+        maxOutputTokens: 700,
         responseMimeType: 'application/json',
       },
     }),
@@ -393,8 +393,13 @@ export async function handleCopilotRequest(
     typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 600) : '';
   const context = clampCopilotContext(body.context);
   const order = resolveProviderOrder(body.provider, effectiveEnv, byok?.provider);
-  const totalBudgetMs = clamp(deps.totalBudgetMs ?? 3800, 100, 10_000);
-  const perProviderMs = clamp(deps.perProviderMs ?? 2200, 50, totalBudgetMs);
+  const envBudget = Number(env.COPILOT_TIMEOUT_MS);
+  const totalBudgetMs = clamp(
+    deps.totalBudgetMs ?? (Number.isFinite(envBudget) && envBudget > 0 ? envBudget : 3800),
+    100,
+    30_000,
+  );
+  const perProviderMs = clamp(deps.perProviderMs ?? 3200, 50, totalBudgetMs);
   const attempts: ProviderAttempt[] = [];
 
   for (const provider of order) {

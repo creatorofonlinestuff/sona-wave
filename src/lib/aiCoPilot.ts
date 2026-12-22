@@ -528,6 +528,13 @@ export function parseCoPilotResponse(raw: unknown, context: CoPilotContext): CoP
   return parsed;
 }
 
+/** Client patience, overridable at build time for slower provider networks. */
+export function clientTimeoutMs(): number {
+  const configured =
+    typeof import.meta !== 'undefined' ? Number(import.meta.env?.VITE_AI_TIMEOUT_MS) : Number.NaN;
+  return Number.isFinite(configured) && configured >= 1000 ? configured : 4500;
+}
+
 /**
  * Ask a configured server endpoint for suggestions and validate the answer.
  * Any network, timeout, schema or empty-result failure returns the local engine.
@@ -540,7 +547,7 @@ export async function requestCoPilotSuggestions({
   provider,
   headers,
   byok,
-  timeoutMs = 4500,
+  timeoutMs = clientTimeoutMs(),
   signal,
 }: CoPilotRequest): Promise<CoPilotResponse> {
   const fallback = (): CoPilotResponse => ({

@@ -111,7 +111,7 @@ describe('/api/copilot multi-provider failover', () => {
       ),
     );
     expect(envelope.provider).toBe('gemini');
-    expect(envelope.model).toBe('gemini-flash-latest');
+    expect(envelope.model).toBe('gemini-flash-lite-latest');
     expect(envelope.suggestions[0].title).toBe('Provider shimmer');
     expect(envelope.attempts.map((attempt) => [attempt.provider, attempt.ok])).toEqual([
       ['openrouter', false],
