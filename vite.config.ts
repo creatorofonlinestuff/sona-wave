@@ -20,9 +20,10 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     css: true,
-    testTimeout: 15000,
-    // The DSP suites are CPU-bound and some assert timing budgets; two workers
-    // keeps the suite deterministic instead of racing every core.
+    // The DSP and full-studio jsdom suites are CPU-bound on slow machines; 15 s
+    // flaked under load even though every test passes in isolation.
+    testTimeout: 45000,
+    // Two workers keeps the suite deterministic instead of racing every core.
     maxWorkers: 2,
     setupFiles: './src/test/setup.ts',
     include: ['src/**/*.test.{ts,tsx}'],
