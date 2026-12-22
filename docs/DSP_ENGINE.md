@@ -197,3 +197,34 @@ npm run build
 
 Playwright MCP audits at 1440×900 and 390×844 are stored in
 `docs/visual-audit/` and were captured with zero console errors.
+
+## Off-main-thread spectral / swara worklet
+
+`src/lib/audio/worklets/spectral-processor.js` is a real AudioWorkletProcessor:
+the audio render thread owns a 4096-sample ring buffer, a Blackman-Harris
+window `w(t) = 0.35875 - 0.48829 cos t + 0.14128 cos 2t - 0.01168 cos 3t`, a
+radix-2 FFT with precomputed twiddles, harmonic-summation pitch estimation with
+parabolic log-magnitude refinement, spectral centroid/flux, HNR and 12-TET plus
+22-Shruti chroma accumulation. Analysis runs every 1024 samples (~43 Hz at
+44.1 kHz), so the UI sees 30-60 Hz updates while the main thread never touches
+the FFT.
+
+Each frame is a transferred `Float32Array` with a fixed v1 layout (106 floats):
+protocol version, frame index, RMS, pitch Hz, clarity, centroid Hz, flux, HNR
+dB, 12 pitch-class energies, 22 shruti energies and 64 log-spaced spectrum
+bands. The main thread (`src/lib/audio/spectralWorklet.ts`) validates version,
+length and finiteness, clamps hostile values, copies the arrays and posts the
+buffer back for reuse, so steady-state analysis allocates nothing on the audio
+thread.
+
+Swara tracking folds the Sa-relative cents `c = 1200 log2(f/Sa) mod 1200` onto
+the nearest 22-Shruti degree by circular cents distance, names the Carnatic
+pitch class and reports the signed deviation. Raga ranking feeds the strongest
+pitch classes into the same weighted-Jaccard + interval-cosine scorer used by
+the theory graph.
+
+Lifecycle invariants: the Blob module URL is revoked after `addModule`, the
+message port is closed, and `source.disconnect(node)`, `node.disconnect()` and
+`sink.disconnect()` run exactly once on dispose. Without worklet support the
+component falls back to a throttled main-thread STFT and labels that path in
+the UI instead of pretending it is off-thread.

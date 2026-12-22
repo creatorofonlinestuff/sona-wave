@@ -288,10 +288,49 @@
       <section class="frame">
         <div class="frame-head">
           <div>
+            <div class="eyebrow">Component · live DSP</div>
+            <h2>Live spectral lens · AudioWorklet → Swara → Raga</h2>
+          </div>
+          <span class="pill warm">audio thread · 106-float frames</span>
+        </div>
+        <div class="workbench-main">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span class="pill accent">Sa 293.7 Hz</span>
+            <span class="pill">AudioWorklet · audio thread</span>
+            <span class="pill">clarity 92%</span>
+            <span class="pill">HNR 18 dB</span>
+          </div>
+          <div class="copilot-demo">
+            <div class="copilot-item">
+              <span class="pill">Swara</span>
+              <h3>Ga3 · 38¢ sharp</h3>
+              <p>22-Shruti 5 · 81/64 · folded into the Sa octave.</p>
+            </div>
+            <div class="copilot-item">
+              <span class="pill warm">Raga match</span>
+              <h3>Yaman · 84%</h3>
+              <p>Kalyani 79% · Bhairav 61% from the 12-bin chroma.</p>
+            </div>
+            <div class="copilot-item">
+              <span class="pill">Frame</span>
+              <h3>43 frames / s</h3>
+              <p>4096 ring · Blackman-Harris · 1024 hop · buffers recycled.</p>
+            </div>
+          </div>
+          <div class="live-card">
+            <div><b>Off-main-thread DSP</b><br /><span>The main thread only decodes frames and draws readouts; the audio thread owns windowing, FFT and 12/22-bin chroma.</span></div>
+            <span class="pill">fallback labelled</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame">
+        <div class="frame-head">
+          <div>
             <div class="eyebrow">Component · AI co-pilot</div>
             <h2>Structured suggestions, never text-only filler</h2>
           </div>
-          <span class="pill">offline engine · remote adapter optional</span>
+          <span class="pill">OpenRouter → Gemini → OpenAI → Mistral → local math</span>
         </div>
         <div class="copilot-demo">
           <div class="copilot-item">
