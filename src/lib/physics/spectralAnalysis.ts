@@ -13,7 +13,7 @@
  */
 
 import FFT from 'fft.js';
-import { criticalBandwidth } from './consonancePhysics';
+import { criticalBandwidth } from './criticalBands';
 import { clamp } from '../random';
 
 /** Periodic Hann window; energy-normalised by the spectrum helper. */

@@ -8,6 +8,9 @@
 
 import Complex from 'complex.js';
 import { Note } from 'tonal';
+import { criticalBandwidth, roughnessCurve } from './criticalBands';
+
+export { criticalBandwidth, roughnessCurve } from './criticalBands';
 
 export function hzForNote(name: string, fallback = 440): number {
   const freq = Note.get(name).freq;
@@ -28,17 +31,6 @@ export function resonatorResponse(resonator: Resonator, probeHz: number): number
   const denominator = s.mul(s).add(s.mul(w0 / q)).add(w0 * w0);
   if (denominator.abs() < 1e-18) return 0;
   return new Complex(w0 * w0, 0).div(denominator).abs();
-}
-
-/** Classic Plomp-Levelt beating curve, maximal around 0.22 critical bands. */
-export function roughnessCurve(criticalBandDistance: number): number {
-  const x = Math.max(0, criticalBandDistance);
-  return Math.exp(-3.5 * x) - Math.exp(-5.75 * x);
-}
-
-/** ERB-like critical bandwidth in Hz. */
-export function criticalBandwidth(frequency: number): number {
-  return 24.7 * (4.37 * Math.max(20, frequency) / 1000 + 1);
 }
 
 /** Pairwise roughness of two pure tones. */
