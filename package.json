@@ -30,10 +30,14 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "complex.js": "^2.4.3",
+    "fft.js": "^4.0.4",
     "lucide-react": "^1.94.0",
+    "ml-matrix": "^6.15.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "tailwind-merge": "^3.7.3"
+    "tailwind-merge": "^3.7.3",
+    "tonal": "^6.20.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
