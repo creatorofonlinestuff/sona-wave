@@ -1,0 +1,157 @@
+{
+  "schema": "sonawave.songcraft.v1",
+  "profiles": [
+    {
+      "id": "indie-ambient-memorable",
+      "name": "Indie Ambient · warm hook",
+      "genre": "Indie/Ambient",
+      "reception": "memorable_hook",
+      "bpm": 92,
+      "scaleId": "dorian",
+      "tags": ["rain", "window", "introspective", "warm", "train"],
+      "motif": [0, 2, 4, 7, 9, 4],
+      "voices": ["tanpura", "bansuri", "piano"],
+      "sections": [
+        { "name": "Intro", "bars": 4, "amplitude": 0.24, "tension": 0.18, "density": 0.22, "hook": 0.1 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.38, "tension": 0.34, "density": 0.36, "hook": 0.32 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.52, "tension": 0.58, "density": 0.5, "hook": 0.46 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.78, "tension": 0.62, "density": 0.68, "hook": 0.92 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.46, "tension": 0.72, "density": 0.42, "hook": 0.4 },
+        { "name": "Outro", "bars": 4, "amplitude": 0.26, "tension": 0.24, "density": 0.2, "hook": 0.12 }
+      ]
+    },
+    {
+      "id": "raga-fusion-memorable",
+      "name": "Raga Fusion · Yarava rise",
+      "genre": "Classical/Raga Fusion",
+      "reception": "memorable_hook",
+      "bpm": 88,
+      "scaleId": "yaman",
+      "tags": ["dawn", "devotional", "uplifting", "sitar", "flute"],
+      "motif": [0, 2, 4, 6, 7, 9, 11],
+      "voices": ["tanpura", "sitar", "bansuri"],
+      "sections": [
+        { "name": "Intro", "bars": 4, "amplitude": 0.2, "tension": 0.22, "density": 0.18, "hook": 0.08 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.36, "tension": 0.4, "density": 0.34, "hook": 0.3 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.55, "tension": 0.66, "density": 0.52, "hook": 0.5 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.82, "tension": 0.7, "density": 0.72, "hook": 0.95 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.48, "tension": 0.8, "density": 0.44, "hook": 0.44 },
+        { "name": "Outro", "bars": 4, "amplitude": 0.22, "tension": 0.26, "density": 0.18, "hook": 0.1 }
+      ]
+    },
+    {
+      "id": "synthwave-memorable",
+      "name": "Synthwave · neon lift",
+      "genre": "Electronic/Synthwave",
+      "reception": "memorable_hook",
+      "bpm": 118,
+      "scaleId": "minor",
+      "tags": ["night", "drive", "neon", "retro", "city"],
+      "motif": [0, 3, 7, 10, 7, 3],
+      "voices": ["bass", "synth", "drums"],
+      "sections": [
+        { "name": "Intro", "bars": 4, "amplitude": 0.3, "tension": 0.2, "density": 0.26, "hook": 0.14 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.44, "tension": 0.38, "density": 0.4, "hook": 0.34 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.58, "tension": 0.6, "density": 0.54, "hook": 0.5 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.84, "tension": 0.58, "density": 0.74, "hook": 0.9 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.5, "tension": 0.7, "density": 0.46, "hook": 0.42 },
+        { "name": "Outro", "bars": 4, "amplitude": 0.28, "tension": 0.22, "density": 0.22, "hook": 0.12 }
+      ]
+    },
+    {
+      "id": "anthem-pop-memorable",
+      "name": "Anthem Pop · stadium hook",
+      "genre": "Anthemic Pop/Rock",
+      "reception": "memorable_hook",
+      "bpm": 126,
+      "scaleId": "major",
+      "tags": ["victory", "crowd", "hope", "big", "chorus"],
+      "motif": [0, 4, 7, 11, 7, 4],
+      "voices": ["piano", "guitar", "drums", "bass"],
+      "sections": [
+        { "name": "Intro", "bars": 4, "amplitude": 0.32, "tension": 0.2, "density": 0.28, "hook": 0.16 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.42, "tension": 0.36, "density": 0.4, "hook": 0.36 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.6, "tension": 0.64, "density": 0.56, "hook": 0.54 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.88, "tension": 0.6, "density": 0.78, "hook": 0.96 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.52, "tension": 0.74, "density": 0.48, "hook": 0.46 },
+        { "name": "Outro", "bars": 4, "amplitude": 0.3, "tension": 0.24, "density": 0.24, "hook": 0.14 }
+      ]
+    },
+    {
+      "id": "lofi-acoustic-slow-burn",
+      "name": "Lo-Fi Acoustic · slow burn",
+      "genre": "Lo-Fi/Acoustic",
+      "reception": "slow_burn_classic",
+      "bpm": 78,
+      "scaleId": "mixolydian",
+      "tags": ["evening", "coffee", "gentle", "study", "vinyl"],
+      "motif": [0, 2, 4, 5, 7, 4],
+      "voices": ["piano", "guitar", "tanpura"],
+      "sections": [
+        { "name": "Intro", "bars": 4, "amplitude": 0.22, "tension": 0.16, "density": 0.2, "hook": 0.08 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.32, "tension": 0.3, "density": 0.32, "hook": 0.24 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.4, "tension": 0.48, "density": 0.42, "hook": 0.36 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.56, "tension": 0.5, "density": 0.56, "hook": 0.66 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.36, "tension": 0.56, "density": 0.34, "hook": 0.3 },
+        { "name": "Outro", "bars": 4, "amplitude": 0.2, "tension": 0.18, "density": 0.16, "hook": 0.06 }
+      ]
+    },
+    {
+      "id": "raga-fusion-slow-burn",
+      "name": "Raga Fusion · Bhairavi dusk",
+      "genre": "Classical/Raga Fusion",
+      "reception": "slow_burn_classic",
+      "bpm": 72,
+      "scaleId": "bhairavi",
+      "tags": ["dusk", "meditative", "deep", "sitar", "slow"],
+      "motif": [0, 1, 3, 5, 7, 8, 10],
+      "voices": ["tanpura", "sitar", "bansuri"],
+      "sections": [
+        { "name": "Intro", "bars": 4, "amplitude": 0.18, "tension": 0.2, "density": 0.16, "hook": 0.06 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.3, "tension": 0.34, "density": 0.28, "hook": 0.2 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.42, "tension": 0.52, "density": 0.38, "hook": 0.34 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.6, "tension": 0.58, "density": 0.52, "hook": 0.62 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.4, "tension": 0.68, "density": 0.36, "hook": 0.32 },
+        { "name": "Outro", "bars": 6, "amplitude": 0.16, "tension": 0.22, "density": 0.14, "hook": 0.05 }
+      ]
+    },
+    {
+      "id": "lofi-flat-forgettable",
+      "name": "Lo-Fi · flat loop",
+      "genre": "Lo-Fi/Acoustic",
+      "reception": "flat_forgettable",
+      "bpm": 80,
+      "scaleId": "minor",
+      "tags": ["background", "flat", "static", "loop"],
+      "motif": [0, 2, 3, 2],
+      "voices": ["piano", "drums"],
+      "sections": [
+        { "name": "Intro", "bars": 4, "amplitude": 0.42, "tension": 0.3, "density": 0.4, "hook": 0.2 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.44, "tension": 0.32, "density": 0.42, "hook": 0.24 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.46, "tension": 0.34, "density": 0.44, "hook": 0.26 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.48, "tension": 0.34, "density": 0.46, "hook": 0.3 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.44, "tension": 0.32, "density": 0.42, "hook": 0.22 },
+        { "name": "Outro", "bars": 4, "amplitude": 0.42, "tension": 0.3, "density": 0.4, "hook": 0.2 }
+      ]
+    },
+    {
+      "id": "synthwave-overcrowded",
+      "name": "Synthwave · wall of sound",
+      "genre": "Electronic/Synthwave",
+      "reception": "overcrowded_fatiguing",
+      "bpm": 124,
+      "scaleId": "phrygian",
+      "tags": ["busy", "loud", "crowded", "fatigue"],
+      "motif": [0, 1, 5, 8, 10, 1],
+      "voices": ["bass", "synth", "drums", "guitar", "piano", "bansuri", "sitar"],
+      "sections": [
+        { "name": "Intro", "bars": 2, "amplitude": 0.72, "tension": 0.5, "density": 0.82, "hook": 0.3 },
+        { "name": "Verse", "bars": 8, "amplitude": 0.8, "tension": 0.62, "density": 0.9, "hook": 0.36 },
+        { "name": "Pre-Chorus", "bars": 4, "amplitude": 0.84, "tension": 0.7, "density": 0.94, "hook": 0.4 },
+        { "name": "Chorus", "bars": 8, "amplitude": 0.92, "tension": 0.74, "density": 0.98, "hook": 0.44 },
+        { "name": "Bridge", "bars": 4, "amplitude": 0.86, "tension": 0.76, "density": 0.92, "hook": 0.38 },
+        { "name": "Outro", "bars": 4, "amplitude": 0.8, "tension": 0.6, "density": 0.88, "hook": 0.3 }
+      ]
+    }
+  ]
+}
