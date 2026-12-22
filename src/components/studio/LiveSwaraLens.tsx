@@ -4,11 +4,14 @@ import { detectPitchHybrid } from '../../lib/analysis';
 import { analyseSamples } from '../../lib/musicMath/spectralAnalyzer';
 import { getAudioContextConstructor } from '../../lib/audio/liveInput';
 import {
+  PitchTracker,
+  SmoothedPitch,
   SpectralFrame,
   SpectralWorkletBridge,
   carnaticSwaraForPc,
   frameFromSpectralSummary,
   mockSpectralFrame,
+  needleCents,
   rankRagasForFrame,
   readLiveSwara,
 } from '../../lib/audio/spectralWorklet';
@@ -43,7 +46,14 @@ export function LiveSwaraLens({
   const [running, setRunning] = useState<RunningMode>(null);
   const [fallback, setFallback] = useState(false);
   const [frame, setFrame] = useState<SpectralFrame | null>(null);
+  const [smoothed, setSmoothed] = useState<SmoothedPitch | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const trackerRef = useRef<PitchTracker>(new PitchTracker(saHz));
+  const handleFrame = useCallback((next: SpectralFrame) => {
+    setFrame(next);
+    setSmoothed(trackerRef.current.update(next));
+  }, []);
 
   const streamRef = useRef<MediaStream | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
@@ -69,17 +79,24 @@ export function LiveSwaraLens({
     const context = contextRef.current;
     contextRef.current = null;
     if (context && context.state !== 'closed') void context.close().catch(() => undefined);
+    trackerRef.current.reset();
     setRunning(null);
     setFallback(false);
     setFrame(null);
+    setSmoothed(null);
     onRatioRef.current?.(null);
   }, []);
 
   useEffect(() => stop, [stop]);
 
   useEffect(() => {
-    onRatioRef.current?.(frame && frame.pitchHz > 0 ? frame.pitchHz / saHz : null);
-  }, [frame, saHz]);
+    trackerRef.current.setSa(saHz);
+  }, [saHz]);
+
+  useEffect(() => {
+    const pitch = smoothed && smoothed.pitchHz > 0 ? smoothed.pitchHz : frame?.pitchHz;
+    onRatioRef.current?.(pitch && pitch > 0 ? pitch / saHz : null);
+  }, [smoothed, frame, saHz]);
 
   const startMic = async () => {
     stop();
@@ -106,7 +123,7 @@ export function LiveSwaraLens({
         context,
         source,
         saHz,
-        onFrame: setFrame,
+        onFrame: handleFrame,
         onError: (workletError) => setError(workletError.message),
       });
       if (bridge) {
@@ -130,7 +147,7 @@ export function LiveSwaraLens({
               maxFrames: 1,
             });
             const detected = summary.pitchHz > 0 ? null : detectPitchHybrid(buffer, context.sampleRate);
-            setFrame(
+            handleFrame(
               frameFromSpectralSummary(
                 { ...summary, pitchHz: summary.pitchHz > 0 ? summary.pitchHz : detected?.frequency ?? 0 },
                 { rms: rmsOf(buffer) },
@@ -158,12 +175,19 @@ export function LiveSwaraLens({
       const seconds = index / 25;
       const semitone = 7 + 4.2 * Math.sin(seconds * 0.9) + 0.3 * Math.sin(seconds * 8);
       const pitchHz = saHz * Math.pow(2, semitone / 12);
-      setFrame(mockSpectralFrame({ pitchHz, saHz, frameIndex: index }));
+      handleFrame(mockSpectralFrame({ pitchHz, saHz, frameIndex: index }));
       index += 1;
     }, 40);
   };
 
-  const reading = frame ? readLiveSwara(frame.pitchHz, saHz) : null;
+  const reading =
+    smoothed && smoothed.pitchHz > 0
+      ? readLiveSwara(smoothed.pitchHz, saHz)
+      : frame
+        ? readLiveSwara(frame.pitchHz, saHz)
+        : null;
+  const needle = needleCents(reading?.deviationCents ?? 0);
+  const pitchLocked = Boolean(smoothed?.active);
   const ragas = useMemo(() => (frame ? rankRagasForFrame(frame, 3) : []), [frame]);
   const strongestPc = useMemo(() => {
     if (!frame) return -1;
@@ -220,11 +244,16 @@ export function LiveSwaraLens({
                 ? 'deterministic demo'
                 : 'idle'}
         </Badge>
+        <Badge variant={pitchLocked ? 'ok' : 'outline'}>
+          {pitchLocked ? 'pitch locked' : 'tracking'}
+        </Badge>
         <span className="hint mono">Sa {saHz.toFixed(1)} Hz</span>
         {frame ? (
           <span className="hint mono">
-            {frame.pitchHz > 0 ? `${frame.pitchHz.toFixed(1)} Hz` : 'no pitch'} · clarity{' '}
-            {(frame.clarity * 100).toFixed(0)}% · HNR {frame.hnrDb.toFixed(0)} dB
+            {(smoothed?.pitchHz ?? frame.pitchHz) > 0
+              ? `${(smoothed?.pitchHz ?? frame.pitchHz).toFixed(1)} Hz`
+              : 'no pitch'}{' '}
+            · clarity {(frame.clarity * 100).toFixed(0)}% · HNR {frame.hnrDb.toFixed(0)} dB
           </span>
         ) : null}
       </div>
@@ -260,6 +289,21 @@ export function LiveSwaraLens({
           <span>Strongest</span>
           <strong>{strongestPc >= 0 ? carnaticSwaraForPc(strongestPc) : '–'}</strong>
         </div>
+      </div>
+
+      <div className="live-tuning">
+        <div className="tuner-scale" aria-hidden="true">
+          <span className="tuner-needle" style={{ left: `${50 + needle}%` }} />
+        </div>
+        <div className="tuner-labels" aria-hidden="true">
+          <span>−50¢</span>
+          <span>0</span>
+          <span>+50¢</span>
+        </div>
+        <span className="hint mono" data-testid="tuning-needle">
+          {needle > 0 ? '+' : ''}
+          {needle.toFixed(0)}¢ from shruti
+        </span>
       </div>
 
       <div className="live-pc-bars" aria-hidden="true">

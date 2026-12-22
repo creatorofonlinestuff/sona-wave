@@ -109,6 +109,8 @@ Chord tones glow amber on the keyboard while a chord or the sequencer plays.
 | **Structured co-pilot** deterministic suggestion graph + strict remote schema validation | AI music co-pilot |
 | **MusicXML microtones** `alter = diatonic alter + cents/100` | 22-Shruti score export |
 | **Voice safety** cosine edge ramps · one-pole DC blocker · static peak limiter · oldest-note stealing | Click-free dense polyphony |
+| **Loop station** 4 tracks locked to BPM/tala · wrapped overdub · mute/solo/gain | 16/24-bit WAV master + aligned stems |
+| **Spectral worklet** 4096 FFT · 22-Shruti chroma · hysteresis + median/EMA pitch lock | Live swara / raga tracking |
 
 Every insight is written in plain language first; the equations live in an optional disclosure. The full derivations and invariants for the newer music-math layer are in [docs/MUSIC_MATH.md](docs/MUSIC_MATH.md).
 
@@ -117,7 +119,7 @@ Every insight is written in plain language first; the equations live in an optio
 ```
 src/
   components/          studio panels, keyboard, visualizers, palette, MathLab
-    studio/            Raga x Roman workbench, harmonic Lissajous identity
+    studio/            Raga x Roman workbench, harmonic Lissajous identity, live spectral lens, loop station
   lib/
     harmony.ts         scales, ragas, chords, Neo-Riemannian, voice leading, roughness
     tuning.ts          Z12 algebra, 22-Shruti table, Swara/Thaat/Melakarta mapping
@@ -138,7 +140,8 @@ src/
     musicCheck.ts      harmony, melody, mix and spectral audit rules
     itCheck.ts         Web Audio, MIDI, storage, API and transport diagnostics
     lufs.ts            gated K-weighted loudness
-    wav.ts / midi.ts   pure binary encoders with pitch-bend support
+    wav.ts / midi.ts   pure 16/24-bit WAV and MIDI encoders with pitch-bend support
+    loopStation.ts     4-track loop timing, wrapped overdub, mix and WAV stem pack
     persistence.ts     versioned self-healing storage with migration chains
     dsp/fft.ts         shared forward/inverse radix-2 FFT
     crypto/

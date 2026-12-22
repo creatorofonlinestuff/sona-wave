@@ -46,6 +46,8 @@ class SonaSpectralProcessor extends AudioWorkletProcessor {
     this.hopCounter = 0;
     this.frameIndex = 0;
     this.silentFrames = 0;
+    // RMS hysteresis: open above 0.012, stay open until 0.005.
+    this.gateOpen = false;
 
     this.window = new Float32Array(FFT_SIZE);
     for (let i = 0; i < FFT_SIZE; i++) {
@@ -203,6 +205,7 @@ class SonaSpectralProcessor extends AudioWorkletProcessor {
 
     if (rms < SILENCE_RMS) {
       this.silentFrames += 1;
+      this.gateOpen = false;
       this.postFrame({
         rms,
         pitchHz: 0,
@@ -247,6 +250,9 @@ class SonaSpectralProcessor extends AudioWorkletProcessor {
     const flux = Math.sqrt(fluxSum / HALF);
 
     const pitch = this.estimatePitch(binHz);
+    const gateThreshold = this.gateOpen ? 0.005 : 0.012;
+    this.gateOpen = rms >= gateThreshold && pitch.clarity >= 0.2;
+    const gatedPitchHz = this.gateOpen ? pitch.frequency : 0;
 
     this.pcEnergy.fill(0);
     this.shrutiEnergy.fill(0);
@@ -288,8 +294,8 @@ class SonaSpectralProcessor extends AudioWorkletProcessor {
 
     this.postFrame({
       rms,
-      pitchHz: pitch.frequency,
-      clarity: pitch.clarity,
+      pitchHz: gatedPitchHz,
+      clarity: this.gateOpen ? pitch.clarity : 0,
       centroidHz,
       flux,
       hnrDb: pitch.hnrDb,

@@ -1,11 +1,25 @@
+export type WavBitDepth = 16 | 24;
+
 function writeString(view: DataView, offset: number, text: string): void {
   for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
 }
 
-export function encodeWav(channels: Float32Array[], sampleRate = 44100): ArrayBuffer {
+/**
+ * RIFF/WAVE PCM encoder for 16-bit or 24-bit integer samples.
+ *
+ * Interleaved little-endian frames, `fmt ` chunk of 16 bytes and one `data`
+ * chunk. 24-bit writes three bytes as two's complement, scaled by 2^23 - 1 for
+ * positive peaks and 2^23 for the negative rail (the standard asymmetry that
+ * keeps -1.0 exactly representable).
+ */
+export function encodeWavPcm(
+  channels: Float32Array[],
+  sampleRate = 44100,
+  bitDepth: WavBitDepth = 16,
+): ArrayBuffer {
   const channelCount = Math.max(1, channels.length);
   const frameCount = channels.reduce((max, channel) => Math.max(max, channel.length), 0);
-  const bytesPerSample = 2;
+  const bytesPerSample = bitDepth === 24 ? 3 : 2;
   const blockAlign = channelCount * bytesPerSample;
   const dataSize = frameCount * blockAlign;
   const buffer = new ArrayBuffer(44 + dataSize);
@@ -21,7 +35,7 @@ export function encodeWav(channels: Float32Array[], sampleRate = 44100): ArrayBu
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, sampleRate * blockAlign, true);
   view.setUint16(32, blockAlign, true);
-  view.setUint16(34, 16, true);
+  view.setUint16(34, bitDepth, true);
   writeString(view, 36, 'data');
   view.setUint32(40, dataSize, true);
 
@@ -30,12 +44,25 @@ export function encodeWav(channels: Float32Array[], sampleRate = 44100): ArrayBu
     for (let channel = 0; channel < channelCount; channel++) {
       const source = channels[channel] ?? new Float32Array(frameCount);
       const clamped = Math.max(-1, Math.min(1, source[frame] ?? 0));
-      view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-      offset += 2;
+      if (bitDepth === 24) {
+        const sample = Math.round(clamped < 0 ? clamped * 0x800000 : clamped * 0x7fffff);
+        view.setUint8(offset, sample & 0xff);
+        view.setUint8(offset + 1, (sample >> 8) & 0xff);
+        view.setUint8(offset + 2, (sample >> 16) & 0xff);
+        offset += 3;
+      } else {
+        view.setInt16(offset, Math.round(clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff), true);
+        offset += 2;
+      }
     }
   }
 
   return buffer;
+}
+
+/** Backwards-compatible 16-bit entry point. */
+export function encodeWav(channels: Float32Array[], sampleRate = 44100): ArrayBuffer {
+  return encodeWavPcm(channels, sampleRate, 16);
 }
 
 export function encodeWavStereo(left: Float32Array, right: Float32Array, sampleRate = 44100): ArrayBuffer {

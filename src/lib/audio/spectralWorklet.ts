@@ -136,6 +136,135 @@ export function readLiveSwara(pitchHz: number, saHz: number): LiveSwaraReading |
   };
 }
 
+export interface PitchGateOptions {
+  /** RMS needed to open the gate from silence. */
+  openRms?: number;
+  /** Lower RMS that keeps an open gate from chattering closed. */
+  closeRms?: number;
+  /** Minimum harmonic clarity for a valid pitch. */
+  minClarity?: number;
+  /** Median window, in frames. */
+  history?: number;
+  /** EMA factor applied after the median filter (0..1). */
+  smoothing?: number;
+  /** Frames to hold the last pitch after the signal disappears. */
+  holdFrames?: number;
+}
+
+export interface SmoothedPitch {
+  pitchHz: number;
+  centsFromSa: number;
+  active: boolean;
+  confidence: number;
+}
+
+/**
+ * Noise-gate + median/EMA pitch tracker.
+ *
+ * RMS hysteresis prevents a quiet room from flickering the swara on and off:
+ * the gate opens only above `openRms` and closes below the lower `closeRms`.
+ * A short median window rejects single-frame octave jumps, then an EMA removes
+ * the remaining cents jitter. The last pitch is held briefly so the needle
+ * settles instead of snapping to zero.
+ */
+export class PitchTracker {
+  private open = false;
+  private history: number[] = [];
+  private silentFrames = 0;
+  private last: SmoothedPitch = { pitchHz: 0, centsFromSa: 0, active: false, confidence: 0 };
+  private saHz: number;
+  private readonly options: Required<PitchGateOptions>;
+
+  constructor(saHz: number, options: PitchGateOptions = {}) {
+    this.saHz = saHz;
+    this.options = {
+      openRms: options.openRms ?? 0.012,
+      closeRms: options.closeRms ?? 0.005,
+      minClarity: options.minClarity ?? 0.45,
+      history: Math.max(1, options.history ?? 5),
+      smoothing: Math.max(0.01, Math.min(1, options.smoothing ?? 0.35)),
+      holdFrames: Math.max(0, options.holdFrames ?? 6),
+    };
+  }
+
+  setSa(saHz: number): void {
+    if (!(saHz > 0)) return;
+    // A new tonic invalidates the cents history, so start the lock fresh.
+    if (Math.abs(1200 * Math.log2(saHz / this.saHz)) > 1) this.reset();
+    this.saHz = saHz;
+  }
+
+  get isOpen(): boolean {
+    return this.open;
+  }
+
+  reset(): void {
+    this.open = false;
+    this.history = [];
+    this.silentFrames = 0;
+    this.last = { pitchHz: 0, centsFromSa: 0, active: false, confidence: 0 };
+  }
+
+  update(frame: SpectralFrame): SmoothedPitch {
+    const { openRms, closeRms, minClarity, history, smoothing, holdFrames } = this.options;
+    const threshold = this.open ? closeRms : openRms;
+    const hasSignal =
+      frame.rms >= threshold && frame.pitchHz > 0 && frame.clarity >= minClarity;
+    if (!hasSignal) {
+      this.open = false;
+      this.silentFrames += 1;
+      if (this.silentFrames > holdFrames) {
+        this.history = [];
+        this.last = { pitchHz: 0, centsFromSa: 0, active: false, confidence: 0 };
+      } else {
+        this.last = { ...this.last, active: false, confidence: 0 };
+      }
+      return { ...this.last };
+    }
+
+    this.open = true;
+    this.silentFrames = 0;
+    const cents = mod(1200 * Math.log2(frame.pitchHz / this.saHz), 1200);
+    if (this.last.active) {
+      let jump = cents - this.last.centsFromSa;
+      if (jump > 600) jump -= 1200;
+      if (jump < -600) jump += 1200;
+      // A large leap is a new note, not jitter: restart the median window.
+      if (Math.abs(jump) > 350) this.history = [];
+    }
+    this.history.push(cents);
+    if (this.history.length > history) this.history.shift();
+
+    const sorted = [...this.history].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    let sum = 0;
+    for (const value of this.history) {
+      let delta = value - median;
+      if (delta > 600) delta -= 1200;
+      if (delta < -600) delta += 1200;
+      sum += median + delta;
+    }
+    const filtered = mod(sum / this.history.length, 1200);
+    const previous = this.last.active ? this.last.centsFromSa : filtered;
+    let delta = filtered - previous;
+    if (delta > 600) delta -= 1200;
+    if (delta < -600) delta += 1200;
+    const centsFromSa = mod(previous + smoothing * delta, 1200);
+    this.last = {
+      pitchHz: this.saHz * Math.pow(2, centsFromSa / 12),
+      centsFromSa,
+      active: true,
+      confidence: Math.max(0, Math.min(1, frame.clarity * Math.min(1, frame.rms / openRms))),
+    };
+    return { ...this.last };
+  }
+}
+
+/** Clamp a shruti deviation to the ±50¢ needle range. */
+export function needleCents(deviationCents: number): number {
+  return Number.isFinite(deviationCents) ? clamp(deviationCents, -50, 50) : 0;
+}
+
 export interface LiveRagaMatch {
   id: string;
   name: string;

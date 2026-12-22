@@ -106,6 +106,7 @@ import { TimelinePanel } from './components/TimelinePanel';
 import { StudioMode, Theme } from './components/ui';
 import { Icon } from './components/Icon';
 import { TheoryWorkbench } from './components/studio/TheoryWorkbench';
+import { LoopStationPanel } from './components/studio/LoopStationPanel';
 import { CoPilotPanel } from './components/studio/CoPilotPanel';
 import type { NoteEvent } from './lib/musicMath/liveMusicCheck';
 import { degreeLabelForPc } from './lib/musicMath/pitchAlgebra';
@@ -1734,6 +1735,17 @@ export default function App() {
               onReharmonize={reharmonize}
               onCounterMelody={addCounter}
               onHumanize={humanize}
+            />
+          ) : null}
+
+          {mode === 'producer' ? (
+            <LoopStationPanel
+              className="span-12"
+              bpm={arrangement.bpm}
+              rootMidi={rootMidi}
+              scalePcs={getScale(scaleId).intervals}
+              talaPattern={arrangement.drums.tabla}
+              sampleRate={sampleRate || 44100}
             />
           ) : null}
 

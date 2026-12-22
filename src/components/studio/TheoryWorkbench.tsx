@@ -392,7 +392,11 @@ export function TheoryWorkbench({
         </div>
 
         <div className="theory-shruti-block">
-          <p className="section-label">22-Shruti lattice · {scale.name}</p>
+          <details className="theory-drawer">
+            <summary>
+              <span className="section-label">22-Shruti lattice · {scale.name}</span>
+              <span className="hint">cents table · open</span>
+            </summary>
           <div className="theory-table-wrap">
             <table className="theory-table">
               <thead>
@@ -426,6 +430,7 @@ export function TheoryWorkbench({
             {SHRUTI_22_DEGREES.length} shrutis · just intonation monzos in the 5-limit lattice ·
             cents c = 1200 log₂(r).
           </p>
+          </details>
         </div>
 
         <div className="theory-tala-block">
