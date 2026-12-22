@@ -1,9 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
 import { AudioLines, Music, Play, RefreshCw, Sparkles, Wand2 } from 'lucide-react';
 import {
+  COPILOT_PROVIDER_LABELS,
   CoPilotContext,
   CoPilotNote,
   CoPilotPatch,
+  CoPilotProvider,
   CoPilotSuggestion,
   generateCoPilotSuggestions,
   requestCoPilotSuggestions,
@@ -72,6 +74,9 @@ export function CoPilotPanel({
     generateCoPilotSuggestions({ prompt: 'Evening raga with a bright tala', context }),
   );
   const [source, setSource] = useState<'remote' | 'fallback'>('fallback');
+  const [provider, setProvider] = useState<CoPilotProvider | undefined>(undefined);
+  const [model, setModel] = useState<string | null>(null);
+  const [latencyMs, setLatencyMs] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -81,9 +86,20 @@ export function CoPilotPanel({
     const response = await requestCoPilotSuggestions({ prompt, context });
     setSuggestions(response.suggestions);
     setSource(response.source);
+    setProvider(response.provider);
+    setModel(response.model ?? null);
+    setLatencyMs(response.latencyMs);
     setError(response.error ?? null);
     setLoading(false);
   }, [prompt, context]);
+
+  const providerLabel = provider ? COPILOT_PROVIDER_LABELS[provider] : 'Provider';
+  const badgeLabel =
+    source === 'remote'
+      ? `${providerLabel} · live`
+      : provider === 'local'
+        ? 'Local math fallback'
+        : 'Offline engine';
 
   const applyVibe = useCallback(() => {
     const bundle = vibeBundleFromPrompt(prompt, context);
@@ -107,10 +123,14 @@ export function CoPilotPanel({
             Tenney / roughness / pivot rationale.
           </p>
         </div>
-        <div className="head-actions">
-          <Badge variant={source === 'remote' ? 'ok' : 'cool'}>
-            {source === 'remote' ? 'provider' : 'offline engine'}
-          </Badge>
+        <div className="head-actions" aria-live="polite">
+          <Badge variant={source === 'remote' ? 'ok' : 'cool'}>{badgeLabel}</Badge>
+          {model ? (
+            <span className="hint mono copilot-provenance">
+              {model}
+              {latencyMs !== undefined ? ` · ${Math.round(latencyMs)} ms` : ''}
+            </span>
+          ) : null}
         </div>
       </div>
 

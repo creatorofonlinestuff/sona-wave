@@ -152,9 +152,12 @@ src/
       scheduler.ts     sample-accurate lookahead transport
       offline.ts       OfflineAudioContext bounce and stem rendering
       mp3.ts           lazy-loaded lamejs MP3 encoding
+      spectralWorklet.ts  frame codec, swara/raga readings, worklet lifecycle
+      worklets/spectral-processor.js  audio-thread ring buffer, FFT and chroma
   styles/              design tokens + adaptive layout
   test/                Vitest suites (jsdom)
 api/
+  copilot.ts           Edge AI co-pilot gateway with provider failover
   go/                  Vercel Go harmony and psychoacoustics functions
   py/                  Vercel Python AI producer
 e2e/                   Playwright studio checks at 1440x900 and 390x844
@@ -170,6 +173,7 @@ The TypeScript engine is the source of truth. The Go and Python functions are op
 | `/api/go/psychoacoustics` | Go | Plomp-Levelt roughness for `?freqs=261.63,329.63,392` |
 | `/api/py/ai_producer` | Python | Deterministic mood-to-arrangement composer |
 | `/api/produce` | Python | Production alias of the composer |
+| `/api/copilot` | Edge (TS) | Multi-provider AI co-pilot: OpenRouter → Gemini → OpenAI → Mistral → local engine, with `sonawave.copilot.v1` validation |
 
 ## Environment variables
 
@@ -177,10 +181,13 @@ Copy `.env.example` to `.env`. Everything is optional.
 
 | Name | Purpose |
 | --- | --- |
-| `GEMINI_API_KEY` | Optional LLM enrichment for the Python producer |
-| `OPENROUTER_API_KEY` | Optional alternate AI gateway |
+| `OPENROUTER_API_KEY` | Primary `/api/copilot` provider (model flexibility) |
+| `GEMINI_API_KEY` | Gemini provider; also optional LLM enrichment for the Python producer |
+| `OPENAI_API_KEY` | OpenAI provider in the co-pilot cascade |
+| `MISTRAL_API_KEY` | Mistral provider in the co-pilot cascade |
+| `OPENROUTER_MODEL`, `GEMINI_MODEL`, `OPENAI_MODEL`, `MISTRAL_MODEL` | Optional model overrides per provider |
 | `VITE_HARMONY_ENDPOINT` | Override the harmony endpoint URL |
-| `VITE_AI_ENDPOINT` | Optional server endpoint for the Scenario Studio and music co-pilot (structured `sonawave.copilot.v1` JSON; provider keys stay server-side) |
+| `VITE_AI_ENDPOINT` | Optional client override for the co-pilot endpoint (defaults to `/api/copilot`; provider keys stay server-side) |
 | `VITE_AI_MODEL` | Optional model hint forwarded to that endpoint |
 
 ## Deployment

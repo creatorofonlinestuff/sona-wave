@@ -1,6 +1,6 @@
 # SonaWave - Project Instructions
 
-A zero-cost, browser-native music studio: React + Vite + TypeScript + Web Audio + Canvas, with polyglot Vercel functions in `api/go` and `api/py`.
+A zero-cost, browser-native music studio: React + Vite + TypeScript + Web Audio + Canvas, with polyglot Vercel functions in `api/go`, `api/py` and the Edge AI gateway in `api/copilot.ts`.
 
 ## Commands
 
@@ -23,15 +23,17 @@ vercel --prod            # production deploy
 - `/api/go/psychoacoustics` - Plomp-Levelt chord roughness
 - `/api/py/ai_producer` - deterministic mood-to-arrangement composer
 - `/api/produce` - production alias of the composer
+- `/api/copilot` - multi-provider AI co-pilot (OpenRouter → Gemini → OpenAI → Mistral → local `sonawave.copilot.v1`)
 
 ## Environment variable names
 
-`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `VITE_HARMONY_ENDPOINT` (all optional). Real values belong in `.env` only; `.env.example` lists names.
+`OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_MODEL`, `GEMINI_MODEL`, `OPENAI_MODEL`, `MISTRAL_MODEL`, `VITE_HARMONY_ENDPOINT`, `VITE_AI_ENDPOINT`, `VITE_AI_MODEL` (all optional). Real values belong in `.env` only; `.env.example` lists names. Provider keys are server-side only - never prefix them with `VITE_`.
 
 ## Conventions
 
 - TypeScript strict mode; no `any` unless unavoidable.
-- All DSP must degrade gracefully: guard `AudioContext`, `OfflineAudioContext`, `getUserMedia` and canvas contexts (jsdom has none of them).
+- All DSP must degrade gracefully: guard `AudioContext`, `OfflineAudioContext`, `getUserMedia`, `AudioWorkletNode` and canvas contexts (jsdom has none of them).
+- The live spectral path is an AudioWorklet (`src/lib/audio/worklets/spectral-processor.js`) loaded from a Blob URL by `src/lib/audio/spectralWorklet.ts`; the main thread only decodes 106-float frames. Dispose every node/port/stream on unmount and keep a labelled main-thread fallback.
 - The TS music-theory engine is the source of truth; Go/Python endpoints are optional accelerators with fallbacks.
 - Pure binary encoders (WAV/MIDI), LUFS math, harmony and producer logic must keep unit tests in `src/test`.
 - Design tokens live in `src/styles/tokens.css`; layout in `src/styles/app.css`. Never hardcode theme colors in components - use CSS custom properties (canvas reads them via `getComputedStyle`).

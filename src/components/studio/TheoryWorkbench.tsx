@@ -40,6 +40,7 @@ import {
 import { Badge } from '../kit';
 import { Readout, Slider } from '../ui';
 import { HarmonicLissajous } from './HarmonicLissajous';
+import { LiveSwaraLens } from './LiveSwaraLens';
 
 const SCALE_TO_RAGA: Record<string, string> = {
   yaman: 'yaman',
@@ -192,6 +193,7 @@ export function TheoryWorkbench({
   const [rotation, setRotation] = useState(0);
   const [phrase, setPhrase] = useState<NoteEvent[]>([]);
   const [appliedFixes, setAppliedFixes] = useState<LiveFixKind[]>([]);
+  const [liveRatio, setLiveRatio] = useState<number | null>(null);
 
   useEffect(() => {
     setRagaId(SCALE_TO_RAGA[scaleId] ?? 'melakarta-29');
@@ -293,7 +295,7 @@ export function TheoryWorkbench({
     <section className={`card theory-card ${className ?? ''}`} aria-labelledby="theory-title">
       <div className="card-head theory-head">
         <div className="theory-head-main">
-          <HarmonicLissajous ratio={harmonyRatio} tempo={bpm} size={72} paused={false} />
+          <HarmonicLissajous ratio={liveRatio ?? harmonyRatio} tempo={bpm} size={72} paused={false} />
           <div>
             <span className="eyebrow">Music theory · graph workbench</span>
             <h2 className="card-title" id="theory-title">
@@ -499,6 +501,8 @@ export function TheoryWorkbench({
             </span>
           </div>
         </div>
+
+        <LiveSwaraLens className="theory-spectral-block" rootMidi={rootMidi} onRatio={setLiveRatio} />
 
         <div className="theory-live-block">
           <div className="theory-live-head">

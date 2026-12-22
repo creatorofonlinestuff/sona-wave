@@ -107,9 +107,24 @@ export interface CoPilotRequest {
   signal?: AbortSignal;
 }
 
+export type CoPilotProvider = 'openrouter' | 'gemini' | 'openai' | 'mistral' | 'local';
+
+const COPILOT_PROVIDERS: CoPilotProvider[] = ['openrouter', 'gemini', 'openai', 'mistral', 'local'];
+
+export const COPILOT_PROVIDER_LABELS: Record<CoPilotProvider, string> = {
+  openrouter: 'OpenRouter',
+  gemini: 'Gemini',
+  openai: 'OpenAI',
+  mistral: 'Mistral',
+  local: 'Local math',
+};
+
 export interface CoPilotResponse {
   suggestions: CoPilotSuggestion[];
   source: 'remote' | 'fallback';
+  provider?: CoPilotProvider;
+  model?: string | null;
+  latencyMs?: number;
   error?: string;
 }
 
@@ -520,7 +535,7 @@ export async function requestCoPilotSuggestions({
   endpoint,
   provider,
   headers,
-  timeoutMs = 6000,
+  timeoutMs = 4500,
   signal,
 }: CoPilotRequest): Promise<CoPilotResponse> {
   const fallback = (): CoPilotResponse => ({
@@ -536,7 +551,7 @@ export async function requestCoPilotSuggestions({
     endpoint ??
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_AI_ENDPOINT
       ? String(import.meta.env.VITE_AI_ENDPOINT)
-      : '/api/produce');
+      : '/api/copilot');
   try {
     const response = await doFetch(url, {
       method: 'POST',
@@ -554,7 +569,28 @@ export async function requestCoPilotSuggestions({
     const json: unknown = await response.json();
     const suggestions = parseCoPilotResponse(json, context);
     if (suggestions.length === 0) throw new Error('Co-pilot returned no playable suggestions');
-    return { suggestions, source: 'remote' };
+    const envelope = isRecord(json) ? json : {};
+    const providerId =
+      typeof envelope.provider === 'string' &&
+      (COPILOT_PROVIDERS as string[]).includes(envelope.provider)
+        ? (envelope.provider as CoPilotProvider)
+        : undefined;
+    const model = typeof envelope.model === 'string' ? envelope.model : undefined;
+    const latencyMs =
+      typeof envelope.latencyMs === 'number' && Number.isFinite(envelope.latencyMs)
+        ? Math.max(0, envelope.latencyMs)
+        : undefined;
+    if (providerId === 'local') {
+      return {
+        suggestions,
+        source: 'fallback',
+        provider: providerId,
+        model,
+        latencyMs,
+        error: typeof envelope.error === 'string' ? envelope.error : 'Provider cascade fell back to local math',
+      };
+    }
+    return { suggestions, source: 'remote', provider: providerId, model, latencyMs };
   } catch (error) {
     return {
       ...fallback(),
