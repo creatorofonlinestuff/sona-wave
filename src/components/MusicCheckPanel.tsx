@@ -28,6 +28,12 @@ import { Badge, Popover, PopoverContent, PopoverTrigger, Tabs, TabsContent, Tabs
 import { Readout } from './ui';
 import { AudienceMode, audienceProfile, praharForHour } from '../lib/studio/audienceProfiles';
 import { AudienceSwitcher } from './studio/AudienceSwitcher';
+import { MultiDeviceBalancePanel, type ListeningVolumeMode } from './studio/MultiDeviceBalancePanel';
+import { stemProfilesFromArrangement } from '../lib/studio/acousticTools';
+import {
+  solveMinimaxDeviceMastering,
+  type PlaybackDeviceId,
+} from '../lib/physics/psychoacousticMastering';
 import { corpusInsights, matchCorpus, songFeatures } from '../lib/corpus/openMusicCorpus';
 import type { StudioSong, StudioTrack } from '../lib/songStudio';
 
@@ -92,6 +98,13 @@ export function MusicCheckPanel({
   const [checks, setChecks] = useState<StudioCheck[]>([]);
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
   const [apiChecking, setApiChecking] = useState(false);
+  const [activeDevice, setActiveDevice] = useState<PlaybackDeviceId>('studio');
+  const [listeningMode, setListeningMode] = useState<ListeningVolumeMode>('studio_reference');
+  const [balancedApplied, setBalancedApplied] = useState(false);
+  const deviceMastering = useMemo(
+    () => solveMinimaxDeviceMastering(stemProfilesFromArrangement(arrangement), 16),
+    [arrangement],
+  );
   const lufsHistory = useRef<number[]>([]);
 
   useEffect(() => {
@@ -373,6 +386,19 @@ export function MusicCheckPanel({
                 : ''}
             </p>
           </div>
+
+          <MultiDeviceBalancePanel
+            result={deviceMastering}
+            activeDevice={activeDevice}
+            onSelectDevice={setActiveDevice}
+            listeningMode={listeningMode}
+            onChangeListeningMode={setListeningMode}
+            isBalancedApplied={balancedApplied}
+            onApplyMultiDeviceBalance={() => {
+              setBalancedApplied(true);
+              onChecked?.();
+            }}
+          />
 
           <div className="diag-list">
             {issues.map((issue, index) => {

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioSong, StudioVoice, midiToHz } from '../../lib/songStudio';
 import { DeviceId } from '../../lib/physics/devicePerception';
 import { createDeviceChain, type DeviceChain } from '../../lib/audio/deviceChain';
+import type { AcousticBodyPreset } from '../../lib/physics/gamakaResonatorField';
 
 const STEPS_PER_BAR = 4;
 
@@ -95,13 +96,16 @@ export interface StudioPlayback {
 
 export function useStudioPlayback(
   song: StudioSong | null,
-  options: { deviceId?: DeviceId } = {},
+  options: { deviceId?: DeviceId; bodyPreset?: AcousticBodyPreset } = {},
 ): StudioPlayback {
   const songRef = useRef<StudioSong | null>(song);
   songRef.current = song;
   const deviceId = options.deviceId ?? 'studio';
+  const bodyPreset = options.bodyPreset ?? 'grand_piano';
   const deviceRef = useRef<DeviceId>(deviceId);
   deviceRef.current = deviceId;
+  const bodyRef = useRef<AcousticBodyPreset>(bodyPreset);
+  bodyRef.current = bodyPreset;
   const contextRef = useRef<AudioContext | null>(null);
   const masterRef = useRef<GainNode | null>(null);
   const chainRef = useRef<DeviceChain | null>(null);
@@ -203,7 +207,7 @@ export function useStudioPlayback(
     if (!masterRef.current) {
       const master = context.createGain();
       master.gain.value = 0.7;
-      const chain = createDeviceChain(context, deviceRef.current);
+      const chain = createDeviceChain(context, deviceRef.current, bodyRef.current);
       master.connect(chain.input);
       chain.output.connect(context.destination);
       masterRef.current = master;
@@ -222,6 +226,10 @@ export function useStudioPlayback(
   useEffect(() => {
     chainRef.current?.setDevice(deviceId);
   }, [deviceId]);
+
+  useEffect(() => {
+    chainRef.current?.setBody(bodyPreset);
+  }, [bodyPreset]);
 
   useEffect(
     () => () => {

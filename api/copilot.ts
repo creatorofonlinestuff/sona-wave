@@ -18,6 +18,8 @@ import {
   generateCoPilotSuggestions,
   parseCoPilotResponse,
 } from '../src/lib/aiCoPilot';
+import { buildDeterministicCopilotPatch } from '../src/lib/studio/copilotFallback';
+import type { LocalCopilotArrangementPatch } from '../src/lib/studio/polyphonicArrangementEngine';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -41,6 +43,8 @@ export interface CopilotEnvelope {
   attempts: ProviderAttempt[];
   suggestions: CoPilotSuggestion[];
   context: CoPilotContext;
+  /** Playable deterministic arrangement, present whenever the local engine answers. */
+  arrangementPatch?: LocalCopilotArrangementPatch;
   error?: string;
 }
 
@@ -381,6 +385,22 @@ function timeoutSignal(ms: number): { signal: AbortSignal; cancel: () => void } 
   return { signal: controller.signal, cancel: () => clearTimeout(timer) };
 }
 
+/** Map a clamped co-pilot context into the deterministic arrangement engine. */
+function arrangementPatchFor(context: CoPilotContext, body: unknown): LocalCopilotArrangementPatch {
+  const record = isRecord(body) ? body : {};
+  const progression = (context.progression ?? []).map((pcs, index) => ({
+    symbol: `Chord ${index + 1}`,
+    midiNotes: [...new Set(pcs.map((pc) => 60 + pc))].sort((a, b) => a - b),
+  }));
+  return buildDeterministicCopilotPatch({
+    mode: context.audience,
+    tonicPitchClass: mod12(context.rootMidi),
+    currentProgression: progression,
+    tala: record.tala,
+    nearestCorpus: record.nearestCorpus,
+  });
+}
+
 /**
  * Run the provider cascade and always answer with a playable envelope.
  * `deps` is fully injectable: no real network or clock is needed in tests.
@@ -474,6 +494,7 @@ export async function handleCopilotRequest(
 
   const localStart = now();
   const suggestions = generateCoPilotSuggestions({ prompt, context });
+  const arrangementPatch = arrangementPatchFor(context, body);
   const latencyMs = now() - localStart;
   attempts.push({ provider: 'local', ok: true, latencyMs });
   return {
@@ -486,6 +507,7 @@ export async function handleCopilotRequest(
       attempts,
       suggestions,
       context,
+      arrangementPatch,
       error:
         order.length === 0
           ? 'No provider keys configured; using the local music-theory engine'

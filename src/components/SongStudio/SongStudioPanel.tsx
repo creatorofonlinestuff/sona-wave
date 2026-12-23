@@ -33,6 +33,11 @@ import {
 import { getTala, scoreProsody } from '../../lib/physics/prosodySync';
 import { renderStudioWav, studioExportName, studioSongToMidi } from '../../lib/songStudioExport';
 import { AudienceMode, audienceFeedback } from '../../lib/studio/audienceProfiles';
+import { AcousticBodyPanel } from '../studio/AcousticBodyPanel';
+import { defaultBodyForAudience } from '../../lib/audio/deviceChain';
+import type { AcousticBodyPreset, GamakaType } from '../../lib/physics/gamakaResonatorField';
+import { solveMinimaxDeviceMastering } from '../../lib/physics/psychoacousticMastering';
+import { stemProfilesFromStudioSong, trajectoryForNotes } from '../../lib/studio/acousticTools';
 import { AudienceSwitcher } from '../studio/AudienceSwitcher';
 import { DevicePreview } from '../studio/DevicePreview';
 import { ReferenceLibrary } from '../studio/ReferenceLibrary';
@@ -99,12 +104,21 @@ export function SongStudioPanel({
   const [progress, setProgress] = useState(0);
   const [copied, setCopied] = useState(false);
   const [deviceId, setDeviceId] = useState<DeviceId>('phone');
+  const [bodyPreset, setBodyPreset] = useState<AcousticBodyPreset>(() =>
+    defaultBodyForAudience(audience),
+  );
+  const [glideStyle, setGlideStyle] = useState<GamakaType>('meend');
+  const [spaceCarved, setSpaceCarved] = useState(false);
   const [importedRecords, setImportedRecords] = useState<CorpusRecord[]>([]);
   const [importIssues, setImportIssues] = useState<string[]>([]);
   const [previewRecord, setPreviewRecord] = useState<CorpusRecord | null>(null);
   const [shineSummary, setShineSummary] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const lastWrittenHashRef = useRef('');
+
+  useEffect(() => {
+    setBodyPreset(defaultBodyForAudience(audience));
+  }, [audience]);
 
   useEffect(
     () => () => {
@@ -135,7 +149,7 @@ export function SongStudioPanel({
     () => (previewRecord ? corpusRecordToStudioSong(previewRecord) : null),
     [previewRecord],
   );
-  const playback = useStudioPlayback(previewSong ?? audible, { deviceId });
+  const playback = useStudioPlayback(previewSong ?? audible, { deviceId, bodyPreset });
 
   useEffect(() => {
     if (previewRecord && !playback.playing) playback.toggle();
@@ -158,6 +172,45 @@ export function SongStudioPanel({
     [audible, masking],
   );
   const analysis = useMemo(() => (audible ? analyzeStudioSong(audible) : null), [audible]);
+  const acousticStems = useMemo(
+    () => (audible ? stemProfilesFromStudioSong(audible) : []),
+    [audible],
+  );
+  const acousticMastering = useMemo(
+    () => (acousticStems.length >= 2 ? solveMinimaxDeviceMastering(acousticStems, 20) : null),
+    [acousticStems],
+  );
+  const acousticTrajectory = useMemo(() => {
+    if (!audible) return [];
+    const lead =
+      audible.tracks.find((track) => track.voice === 'bansuri') ??
+      audible.tracks.find((track) => track.voice === 'sitar') ??
+      audible.tracks[0];
+    return lead
+      ? trajectoryForNotes(lead.notes, audible.scaleId, glideStyle, audible.rootMidi)
+      : [];
+  }, [audible, glideStyle]);
+
+  const carveSpace = useCallback(() => {
+    if (!acousticMastering) return;
+    const adjust = (source: StudioSong): StudioSong => ({
+      ...source,
+      tracks: source.tracks.map((track) => {
+        const eq = acousticMastering.stemEqAdjustmentsDb[track.id];
+        if (!eq || eq.length === 0) return track;
+        const mean = eq.reduce((sum, value) => sum + value, 0) / eq.length;
+        const lowMidCut = Math.min(0, ...eq.slice(4, 12));
+        const delta = Math.max(-6, Math.min(2, mean + lowMidCut * 0.35));
+        return { ...track, gainDb: Math.max(-24, Math.min(6, track.gainDb + delta)) };
+      }),
+    });
+    if (variant === 'suggested' && suggestion) {
+      setSuggestion({ ...suggestion, song: adjust(suggestion.song) });
+    } else {
+      setSong((previous) => (previous ? adjust(previous) : previous));
+    }
+    setSpaceCarved(true);
+  }, [acousticMastering, suggestion, variant]);
   const prosody = useMemo(
     () =>
       scoreProsody(audible?.lyrics[0]?.text ?? '', {
@@ -405,6 +458,20 @@ export function SongStudioPanel({
           </Badge>
         ) : null}
       </div>
+
+      {song && audible ? (
+        <AcousticBodyPanel
+          audienceMode={audience}
+          body={bodyPreset}
+          onBodyChange={setBodyPreset}
+          glideStyle={glideStyle}
+          onGlideStyleChange={setGlideStyle}
+          trajectoryFrames={acousticTrajectory}
+          collisions={acousticMastering?.topCollisions ?? []}
+          isSpaceCarved={spaceCarved}
+          onCarveSpace={carveSpace}
+        />
+      ) : null}
 
       {error ? (
         <p className="hint" role="alert">
