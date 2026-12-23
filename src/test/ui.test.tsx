@@ -177,7 +177,7 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('button', { name: /Open radio drawer/i })).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Telemetry/i }));
-    expect(screen.getAllByText(/LUFS/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Loudness/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Clock sync/).length).toBeGreaterThan(0);
   });
 });

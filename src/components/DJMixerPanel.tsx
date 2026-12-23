@@ -39,7 +39,7 @@ function LimiterMeter({ getReduction }: { getReduction: () => number }) {
       >
         <div className="meter-fill" style={{ width: `${percent}%` }} />
       </div>
-      <span className="mono">{reduction.toFixed(1)} dB</span>
+      <span className="mono">{reduction.toFixed(1)} easing</span>
     </div>
   );
 }
@@ -190,8 +190,8 @@ export function DJMixerPanel({
                   onValueChange={([value]) => onDeckChange(deck, { level: value })}
                 />
                 <Slider
-                  label="EQ low · 140 Hz"
-                  valueLabel={`${params.eqLow.toFixed(1)} dB`}
+                  label="Low warmth"
+                  valueLabel={`${params.eqLow.toFixed(1)} shape`}
                   value={[params.eqLow]}
                   min={-12}
                   max={12}
@@ -199,8 +199,8 @@ export function DJMixerPanel({
                   onValueChange={([value]) => onDeckChange(deck, { eqLow: value })}
                 />
                 <Slider
-                  label="EQ mid · 900 Hz"
-                  valueLabel={`${params.eqMid.toFixed(1)} dB`}
+                  label="Body"
+                  valueLabel={`${params.eqMid.toFixed(1)} shape`}
                   value={[params.eqMid]}
                   min={-12}
                   max={12}
@@ -208,8 +208,8 @@ export function DJMixerPanel({
                   onValueChange={([value]) => onDeckChange(deck, { eqMid: value })}
                 />
                 <Slider
-                  label="EQ high · 5.6 kHz"
-                  valueLabel={`${params.eqHigh.toFixed(1)} dB`}
+                  label="Air"
+                  valueLabel={`${params.eqHigh.toFixed(1)} shape`}
                   value={[params.eqHigh]}
                   min={-12}
                   max={12}
@@ -273,7 +273,7 @@ export function DJMixerPanel({
         <div className="dj-master-controls">
           <Slider
             label="Master brickwall limiter"
-            valueLabel={`${limiterCeiling.toFixed(1)} dB`}
+            valueLabel={`${limiterCeiling.toFixed(1)} ceiling`}
             value={[limiterCeiling]}
             min={-6}
             max={0}

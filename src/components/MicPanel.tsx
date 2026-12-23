@@ -212,7 +212,7 @@ export function MicPanel({
           <span>+50¢</span>
         </div>
         <div className="tuner-readout">
-          <span>{reading ? `${reading.freq.toFixed(1)} Hz` : '– Hz'}</span>
+          <span>{reading ? 'pitch locked' : 'listening'}</span>
           <span>{reading?.shruti ?? '– swara'}</span>
           <span>
             {reading
@@ -224,8 +224,8 @@ export function MicPanel({
           <span>
             {reading ? `${reading.cents > 0 ? '+' : ''}${reading.cents.toFixed(0)}¢ 12-TET` : '–¢'}
           </span>
-          <span>{target ? `target ${target.toFixed(1)} Hz` : 'target –'}</span>
-          <span>{reading?.method ?? 'yin + hps'}</span>
+          <span>{target ? 'target locked' : 'target -'}</span>
+          <span>{reading ? 'tracking smoothly' : 'soft and clear'}</span>
         </div>
       </div>
 
@@ -296,17 +296,17 @@ export function MicPanel({
               </strong>
             </div>
             <div className="readout">
-              <span>Integrated</span>
+              <span>Loudness</span>
               <strong>
                 {formatLufs(fileAnalysis.loudness.integratedLufs)}
-                <small> LUFS</small>
+                <small> overall</small>
               </strong>
             </div>
             <div className="readout">
-              <span>True peak</span>
+              <span>Headroom</span>
               <strong>
                 {formatDb(fileAnalysis.loudness.truePeakDbtp)}
-                <small> dBTP</small>
+                <small> peak</small>
               </strong>
             </div>
           </div>
@@ -324,7 +324,7 @@ export function MicPanel({
         </p>
       ) : (
         <p className="hint" style={{ marginTop: 8 }}>
-          Audio never leaves your device. Autocorrelation pitch detection runs locally on the audio graph.
+          Audio never leaves your device. Pitch tracking runs locally in your browser.
         </p>
       )}
     </section>

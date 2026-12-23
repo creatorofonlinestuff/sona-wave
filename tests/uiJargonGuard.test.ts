@@ -52,6 +52,12 @@ const BANNED = [
   'Karplus-Strong',
   'entropy',
   'parameter',
+  'dB',
+  'Hz',
+  'kHz',
+  'LUFS',
+  'RMS',
+  'ms',
 ] as const;
 
 /**
@@ -134,7 +140,7 @@ function strictBannedTermIn(text: string): string | null {
  * JSX text. Comments and imports are stripped first so the rigorous math
  * prose in kernel headers is free to use its proper vocabulary.
  */
-export function extractUserFacing(source: string): string[] {
+export function extractUserFacing(source: string, includeJsxText = true): string[] {
   const withoutComments = source
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/^\s*\/\/.*$/gm, ' ');
@@ -159,7 +165,7 @@ export function extractUserFacing(source: string): string[] {
   }
   const jsxText = />([^<>{}]+)</g;
   let match: RegExpExecArray | null;
-  while ((match = jsxText.exec(withoutImports))) {
+  while (includeJsxText && (match = jsxText.exec(withoutImports))) {
     const text = match[1].replace(/\s+/g, ' ').trim();
     if (!/[a-zA-Z]/.test(text)) continue;
     if (/[;=()[\]$]/.test(text)) continue;
@@ -182,7 +188,7 @@ describe('musician UI jargon guard', () => {
   it('keeps banned technical terms out of component and kernel copy', () => {
     const offenders: string[] = [];
     for (const [path, source] of Object.entries(RAW_SOURCES)) {
-      for (const text of extractUserFacing(source)) {
+      for (const text of extractUserFacing(source, path.endsWith('.tsx'))) {
         const term = bannedTermIn(text);
         if (term) offenders.push(`${path}: "${term}" inside ${text.slice(0, 90)}`);
       }
@@ -217,7 +223,7 @@ describe('musician UI jargon guard', () => {
   it('keeps strict engineering and DSP vocabulary out of the newest studio surfaces', () => {
     const offenders: string[] = [];
     for (const [path, source] of Object.entries(STRICT_SOURCES)) {
-      for (const text of extractUserFacing(source)) {
+      for (const text of extractUserFacing(source, path.endsWith('.tsx'))) {
         const term = strictBannedTermIn(text);
         if (term) offenders.push(`${path}: "${term}" inside ${text.slice(0, 90)}`);
       }

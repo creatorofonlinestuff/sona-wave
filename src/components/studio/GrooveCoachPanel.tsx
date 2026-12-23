@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import type { StudioSong } from '../../lib/songStudio';
 import {
   analyzeAndTightenPocket,
@@ -8,6 +8,10 @@ import {
   type StemTimingTrack,
   type TalaGroovePreset,
 } from '../../lib/musicMath/dynamicalSystems';
+import { planSpaceCarving } from '../../lib/musicMath/spectralVoiceOptimizer';
+import { stemProfilesFromStudioSong } from '../../lib/studio/acousticTools';
+
+const HarmonicOrbitVisualizer = lazy(() => import('./HarmonicOrbitVisualizer'));
 
 const TALA_PRESETS: Record<string, TalaGroovePreset> = {
   teentaal: 'teental',
@@ -100,6 +104,14 @@ export function GrooveCoachPanel({
     ? Math.max(-2, Math.min(2, Math.round(percussionAdjustment.nudgeMs / (stepSeconds * 1000))))
     : 0;
 
+  const spacePlan = useMemo(() => planSpaceCarving(stemProfilesFromStudioSong(song)), [song]);
+  const supportTrack =
+    song.tracks.find((track) => track.voice === 'bass') ??
+    song.tracks.find((track) => track.voice === 'tanpura');
+  const supportScale =
+    spacePlan.perStemGainScale[supportTrack?.id ?? ''] ?? masking.suggestedSupportGainScale;
+  const registerShift = spacePlan.registerShifts[supportTrack?.id ?? ''] ?? 0;
+
   return (
     <section className="card acoustic-panel" aria-labelledby="groove-coach-heading">
       <div className="card-head">
@@ -111,6 +123,10 @@ export function GrooveCoachPanel({
         </div>
         <span className="acoustic-score">{Math.round(pocket.coherence * 100)}% locked</span>
       </div>
+
+      <Suspense fallback={<p className="hint">Drawing the orbit…</p>}>
+        <HarmonicOrbitVisualizer pocket={pocket} masking={masking} />
+      </Suspense>
 
       <div className="acoustic-clash">
         <div className="acoustic-clash-head">
@@ -142,11 +158,18 @@ export function GrooveCoachPanel({
           <span className="hint">Clarity {masking.clarityScore} of 100</span>
         </div>
         <p className="hint">{masking.nudge}</p>
+        {registerShift !== 0 ? (
+          <p className="hint">
+            The supporting part can move {registerShift > 0 ? 'up' : 'down'}{' '}
+            {Math.abs(registerShift)} step{Math.abs(registerShift) === 1 ? '' : 's'} into its own
+            space.
+          </p>
+        ) : null}
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          onClick={() => onApplySupportGain(masking.suggestedSupportGainScale)}
-          disabled={masking.suggestedSupportGainScale >= 0.999}
+          onClick={() => onApplySupportGain(supportScale)}
+          disabled={supportScale >= 0.999}
         >
           Carve space automatically
         </button>

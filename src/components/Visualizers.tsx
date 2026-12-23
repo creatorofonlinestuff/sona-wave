@@ -474,7 +474,7 @@ export function LevelMeter({ analyser, label }: { analyser: AnalyserNode | null;
       const level = Math.max(0, Math.min(1, (db + 60) / 60));
       smoothed = Math.max(level, smoothed * 0.92);
       if (fillRef.current) fillRef.current.style.width = `${(smoothed * 100).toFixed(1)}%`;
-      if (valueRef.current) valueRef.current.textContent = db <= -55 ? '−∞ dB' : `${db.toFixed(1)} dB`;
+      if (valueRef.current) valueRef.current.textContent = db <= -55 ? 'silent' : `${Math.round(level * 100)}%`;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -488,7 +488,7 @@ export function LevelMeter({ analyser, label }: { analyser: AnalyserNode | null;
         <div className="meter-fill" ref={fillRef} />
       </div>
       <span className="mono" ref={valueRef}>
-        −∞ dB
+        silent
       </span>
     </div>
   );
@@ -512,27 +512,27 @@ export function LufsDisplay({ analyser, sampleRate }: { analyser: AnalyserNode |
   }, [analyser, sampleRate]);
 
   return (
-    <div className="lufs-display">
+    <div className="loudness-display">
       <div>
         <span className="eyebrow" style={{ color: 'var(--text-tertiary)' }}>
-          Integrated loudness
+          Overall loudness
         </span>
-        <div className="lufs-primary">
-          {formatLufs(stats.integratedLufs)} <span style={{ fontSize: '0.42em', letterSpacing: '0.08em' }}>LUFS</span>
+        <div className="loudness-primary">
+          {formatLufs(stats.integratedLufs)}
         </div>
       </div>
-      <div className="lufs-meta">
+      <div className="loudness-meta">
         <div>
-          True peak
-          <strong>{formatDb(stats.truePeakDbtp)} dBTP</strong>
+          Headroom
+          <strong>{formatDb(stats.truePeakDbtp)} peak</strong>
         </div>
         <div>
-          Range
-          <strong>{stats.rangeDb.toFixed(1)} dB</strong>
+          Movement
+          <strong>{stats.rangeDb.toFixed(1)}</strong>
         </div>
         <div>
-          Streaming target
-          <strong>−14 LUFS</strong>
+          Gentle target
+          <strong>soft and even</strong>
         </div>
       </div>
     </div>

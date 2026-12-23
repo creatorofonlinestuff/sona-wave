@@ -166,7 +166,7 @@ export function SpatialMasteringLab({
               <CardHeader>
                 <CardTitle>Binaural Soundstage</CardTitle>
                 <CardDescription>
-                  HRTF panner · ITD {itdMicroseconds.toFixed(0)} µs · ILD {levelDifference.toFixed(1)} dB
+                  Spatial placement · spacing {itdMicroseconds.toFixed(0)} µs · level difference {levelDifference.toFixed(1)}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -202,7 +202,7 @@ export function SpatialMasteringLab({
               <CardHeader>
                 <CardTitle>Schroeder Room</CardTitle>
                 <CardDescription>
-                  {roomTail.decayDb.toFixed(1)} dB tail decay · RT60 {ROOM_PRESETS[room].rt60Seconds.toFixed(2)} s
+                  {roomTail.decayDb.toFixed(1)} tail decay · room ring {ROOM_PRESETS[room].rt60Seconds.toFixed(2)} s
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -223,7 +223,7 @@ export function SpatialMasteringLab({
                 </ToggleGroup>
                 <div className="badge-row" style={{ marginTop: 10 }}>
                   <Badge variant="accent">wet {(ROOM_PRESETS[room].wet * 100).toFixed(0)}%</Badge>
-                  <Badge variant="cool">pre-delay {ROOM_PRESETS[room].preDelayMs} ms</Badge>
+                  <Badge variant="cool">pre-delay {ROOM_PRESETS[room].preDelayMs}</Badge>
                   <Badge variant="outline">{roomTail.length} IR samples</Badge>
                 </div>
               </CardContent>
@@ -236,7 +236,7 @@ export function SpatialMasteringLab({
             <CardHeader>
               <CardTitle>6-Band Parametric Mastering EQ</CardTitle>
               <CardDescription>
-                RBJ biquads · |H(e<sup>jω</sup>)| evaluated live · 4× true-peak limiter at {bypass ? '0.0' : ceilingDb.toFixed(1)} dBTP
+                Live tone shape · |H(e<sup>jω</sup>)| heard live · 4× peak guard at {bypass ? '0.0' : ceilingDb.toFixed(1)} ceiling
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -268,13 +268,13 @@ export function SpatialMasteringLab({
                 <Switch checked={bypass} onCheckedChange={setBypass} label="Bypass mastering chain" />
                 <span>{bypass ? 'bypass' : 'engaged'}</span>
                 <Badge variant={master.truePeakDbtp <= ceilingDb + 0.1 || bypass ? 'ok' : 'warn'}>
-                  {master.truePeakDbtp.toFixed(1)} dBTP
+                  {master.truePeakDbtp.toFixed(1)} peak
                 </Badge>
               </div>
               {DEFAULT_MASTERING_BANDS.map((band, index) => (
                 <Slider
                   key={`${band.type}-${band.frequency}`}
-                  aria-label={`${band.frequency} Hz band gain`}
+                  aria-label="Band gain"
                   min={-12}
                   max={12}
                   step={0.5}
@@ -282,23 +282,23 @@ export function SpatialMasteringLab({
                   onValueChange={([value]) =>
                     setGains((previous) => previous.map((gain, at) => (at === index ? value : gain)))
                   }
-                  label={`${band.type} · ${band.frequency >= 1000 ? `${(band.frequency / 1000).toFixed(1)} kHz` : `${band.frequency} Hz`}`}
-                  valueLabel={`${gains[index] > 0 ? '+' : ''}${gains[index].toFixed(1)} dB`}
+                  label={`Band ${index + 1}`}
+                  valueLabel={`${gains[index] > 0 ? '+' : ''}${gains[index].toFixed(1)} shape`}
                 />
               ))}
               <Slider
-                aria-label="True peak ceiling"
+                aria-label="Headroom ceiling"
                 min={-6}
                 max={0}
                 step={0.1}
                 value={[ceilingDb]}
                 onValueChange={([value]) => setCeilingDb(value)}
                 label="True-peak ceiling"
-                valueLabel={`${ceilingDb.toFixed(1)} dBTP`}
+                valueLabel={`${ceilingDb.toFixed(1)} ceiling`}
               />
               <div className="badge-row" style={{ marginTop: 8 }}>
-                <Badge variant="accent">{master.integratedLufs.toFixed(1)} LUFS</Badge>
-                <Badge variant="warm">−{master.maxReductionDb.toFixed(1)} dB GR</Badge>
+                <Badge variant="accent">Loudness {master.integratedLufs.toFixed(1)}</Badge>
+                <Badge variant="warm">−{master.maxReductionDb.toFixed(1)} easing</Badge>
                 <Badge variant="cool">{master.bandCount} bands</Badge>
               </div>
             </CardContent>
@@ -310,7 +310,7 @@ export function SpatialMasteringLab({
             <CardHeader>
               <CardTitle>Listen-Along Room</CardTitle>
               <CardDescription>
-                NTP offset {clockState.offsetMs.toFixed(1)} ms · RTT {clockState.delayMs.toFixed(1)} ms · rate{' '}
+                Clock offset {clockState.offsetMs.toFixed(1)} · round trip {clockState.delayMs.toFixed(1)} · rate{' '}
                 {(clockState.rate * 100).toFixed(1)}%
               </CardDescription>
             </CardHeader>
@@ -320,7 +320,7 @@ export function SpatialMasteringLab({
                   <Radio size={10} /> {clockState.locked ? 'clock locked' : 'probing'}
                 </Badge>
                 <Badge variant="cool">
-                  <Timer size={10} /> jitter {clockState.jitterMs.toFixed(1)} ms
+                  <Timer size={10} /> wobble {clockState.jitterMs.toFixed(1)}
                 </Badge>
                 <Badge variant="outline">{clockState.samples} NTP samples</Badge>
               </div>
@@ -352,7 +352,7 @@ export function SpatialMasteringLab({
               </div>
               <p className="hint">
                 <AudioWaveform size={11} /> Drift-locked playback: RTT-compensated offset plus a bounded
-                ±2% PI rate trim keeps listeners inside the 15 ms sync budget.
+                ±2% PI rate trim keeps listeners inside the tight sync budget.
               </p>
             </CardContent>
           </Card>

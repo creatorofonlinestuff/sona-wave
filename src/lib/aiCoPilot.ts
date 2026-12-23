@@ -393,7 +393,7 @@ export function generateCoPilotSuggestions({
     id: `copilot-patch-${signature}`,
     kind: 'patch',
     title: `${rasa} synth patch`,
-    detail: `Rasa ${rasa} maps to ${patch.waveA}/${patch.waveB}, ${Math.round(patch.cutoff)} Hz cutoff, ${Math.round(patch.attack * 1000)} ms attack and ${patch.reverb.toFixed(2)} reverb.`,
+    detail: `Rasa ${rasa} maps to ${patch.waveA}/${patch.waveB}, a ${patch.cutoff < 1500 ? 'warm' : patch.cutoff < 4000 ? 'clear' : 'bright'} tone, a ${patch.attack < 0.05 ? 'quick' : 'soft'} attack and ${patch.reverb.toFixed(2)} room.`,
     rasa,
     notes: patchNotes,
     patch: jitterPatch(patch, rng),
@@ -407,7 +407,7 @@ export function generateCoPilotSuggestions({
     id: `copilot-drone-${signature}`,
     kind: 'drone',
     title: `Tanpura ${droneMode === 'sa-ma' ? 'Sa–Ma' : 'Sa–Pa'} bed`,
-    detail: `Continuous just-intonation drone at ${droneMode === 'sa-ma' ? '4/3' : '3/2'} with the tonic doubled, level ${(-34 + Math.round(rng() * 8))} dB.`,
+    detail: `Continuous just-intonation drone at ${droneMode === 'sa-ma' ? '4/3' : '3/2'} with the tonic doubled, sitting gently under the mix.`,
     notes: [0, droneMode === 'sa-ma' ? 5 : 7, 12].map((pc, index) => ({
       step: index * 4,
       midi: clampMidi(rootMidi + pc),

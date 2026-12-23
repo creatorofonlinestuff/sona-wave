@@ -135,6 +135,13 @@ test('music check balances speakers and compares before and after', async ({ pag
   await shine.click();
   await expect(shine).toHaveAttribute('aria-pressed', 'true');
 
+  const playMix = balance.getByRole('button', { name: 'Play the mix' });
+  await playMix.click();
+  const stopMix = balance.getByRole('button', { name: 'Stop playback' });
+  await expect(stopMix).toBeVisible();
+  await stopMix.click();
+  await expect(balance.getByRole('button', { name: 'Play the mix' })).toBeVisible();
+
   const before = balance.getByRole('radio', { name: 'Before' });
   await before.click();
   await expect(before).toBeChecked();
@@ -145,5 +152,20 @@ test('music check balances speakers and compares before and after', async ({ pag
   expect(jargonIn(await balance.innerText())).toEqual([]);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await expectNoAxeViolations(page, '[aria-labelledby="music-check-balance-heading"]');
+  expect(errors).toEqual([]);
+});
+
+test('shows no raw level units in any studio mode', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+
+  for (const mode of ['Arrangement', 'Instruments', 'Music Check', 'Sequencer']) {
+    await page.getByRole('radio', { name: mode }).click();
+    await page.waitForTimeout(300);
+    const bodyText = await page.locator('body').innerText();
+    const matches = bodyText.match(/\b(dB\w*|Hz|kHz|LUFS|RMS|ms)\b/g) ?? [];
+    expect(matches, `${mode} leaks a raw unit`).toEqual([]);
+  }
+
   expect(errors).toEqual([]);
 });

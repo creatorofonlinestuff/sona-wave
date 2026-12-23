@@ -697,7 +697,11 @@ export function SongStudioPanel({
                 <Badge variant="cool">{prosody.tala.name} cycle</Badge>
                 <Badge variant="warm">{Math.round(prosody.score * 100)} word fit</Badge>
                 <Badge variant="outline">
-                  {generation ? `${Math.max(1, Math.round(generation.latencyMs))} ms` : 'ready'}
+                  {generation
+                    ? generation.latencyMs < 1200
+                      ? 'quick take'
+                      : 'steady take'
+                    : 'ready'}
                 </Badge>
               </div>
               {coaching.length > 0 ? (

@@ -204,7 +204,7 @@ export function Keyboard({
         })}
       </div>
       <div className="keyboard-hint">
-        <span>C4 – B5 · polyphonic · vel {lastVelocity}</span>
+        <span>C4 – B5 · many notes at once · touch {lastVelocity}</span>
         <span>Z–M &amp; Q–U rows play · strike lower for more velocity</span>
       </div>
     </div>

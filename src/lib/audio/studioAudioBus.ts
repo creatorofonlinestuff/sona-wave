@@ -16,6 +16,9 @@ import {
 } from '../physics/psychoacousticMastering';
 import type { AcousticBodyPreset } from '../physics/gamakaResonatorField';
 import { createDeviceChain, type DeviceChain } from './deviceChain';
+import { loudnessMatchGainForCurve } from './perceptualLoudness';
+import { playStudioVoice } from './studioVoices';
+import type { StudioVoice } from '../songStudio';
 
 export interface AuditionBusState {
   deviceId: DeviceId;
@@ -23,6 +26,16 @@ export interface AuditionBusState {
   eqGainsDb: readonly number[];
   beforeAfter: 'before' | 'after';
   listeningPhon: 55 | 85;
+  looping: boolean;
+}
+
+export interface LoopNote {
+  step: number;
+  midi: number;
+  length: number;
+  /** 0..1 */
+  velocity: number;
+  voice: StudioVoice;
 }
 
 type Listener = (state: AuditionBusState) => void;
@@ -36,16 +49,19 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function dbToGain(db: number): number {
-  return Math.pow(10, clamp(db, -24, 24) / 20);
-}
-
-/** Broadband level match for the shaped curve, so A/B compares tone, not volume. */
+/**
+ * BS.1770-measured makeup gain for a shaping curve. Short curves are spread
+ * evenly across the full band set before measurement.
+ */
 export function loudnessMatchGain(curveDb: readonly number[]): number {
   if (curveDb.length === 0) return 1;
-  const meanSquare =
-    curveDb.reduce((sum, db) => sum + Math.pow(dbToGain(db), 2), 0) / curveDb.length;
-  return 1 / Math.max(0.2, Math.sqrt(meanSquare));
+  const bands = ERB_CENTER_FREQUENCIES_HZ.length;
+  if (curveDb.length === bands) return loudnessMatchGainForCurve(curveDb);
+  const expanded = ERB_CENTER_FREQUENCIES_HZ.map(
+    (_, index) =>
+      curveDb[Math.round((index / Math.max(1, bands - 1)) * (curveDb.length - 1))] ?? 0,
+  );
+  return loudnessMatchGainForCurve(expanded);
 }
 
 /**
@@ -86,12 +102,21 @@ export class StudioAudioBus {
   private eqFilters: BiquadFilterNode[] = [];
   private listeners = new Set<Listener>();
   private visibilityBound = false;
+  private loop: {
+    grouped: Map<number, LoopNote[]>;
+    stepSeconds: number;
+    stepsPerCycle: number;
+    startTime: number;
+    nextStep: number;
+    timer: number;
+  } | null = null;
   private state: AuditionBusState = {
     deviceId: 'studio',
     bodyPreset: 'grand_piano',
     eqGainsDb: new Array<number>(ERB_CENTER_FREQUENCIES_HZ.length).fill(0),
     beforeAfter: 'after',
     listeningPhon: 85,
+    looping: false,
   };
 
   constructor(contextFactory?: ContextFactory) {
@@ -122,25 +147,32 @@ export class StudioAudioBus {
     for (const listener of this.listeners) listener(this.state);
   }
 
-  private applyMasterGain(): void {
-    const context = this.context;
-    const master = this.master;
-    if (!context || !master) return;
-    const shaped = this.state.beforeAfter === 'after'
-      ? listeningAdjustedCurve(this.state.eqGainsDb, this.state.listeningPhon)
-      : [];
-    const gain = this.state.beforeAfter === 'after' ? loudnessMatchGain(shaped) : 1;
-    master.gain.setTargetAtTime(gain, context.currentTime, RAMP_TIME_CONSTANT);
+  /** Contour-only curve (before) and contour plus balance (after). */
+  private curvesForState(): { before: number[]; after: number[] } {
+    const after = listeningAdjustedCurve(this.state.eqGainsDb, this.state.listeningPhon);
+    const before = after.map((value, index) => value - (this.state.eqGainsDb[index] ?? 0));
+    return { before, after };
   }
 
   private applyEqCurve(): void {
     const context = this.context;
     if (!context) return;
+    const { before, after } = this.curvesForState();
+    const active = this.state.beforeAfter === 'after' ? after : before;
+
     this.eqFilters.forEach((filter, index) => {
-      const gain = clamp(this.state.eqGainsDb[index] ?? 0, EQ_MIN_DB, EQ_MAX_DB);
+      const gain = clamp(active[index] ?? 0, EQ_MIN_DB, EQ_MAX_DB);
       filter.gain.setTargetAtTime(gain, context.currentTime, RAMP_TIME_CONSTANT);
     });
-    this.applyMasterGain();
+
+    if (this.master) {
+      // Match the shaped side to the bypass side so A/B compares tone, not volume.
+      const gain =
+        this.state.beforeAfter === 'after'
+          ? loudnessMatchGain(after) / Math.max(0.2, loudnessMatchGain(before))
+          : 1;
+      this.master.gain.setTargetAtTime(gain, context.currentTime, RAMP_TIME_CONSTANT);
+    }
   }
 
   private bindVisibility(): void {
@@ -233,13 +265,13 @@ export class StudioAudioBus {
 
   setBeforeAfter(mode: 'before' | 'after'): void {
     this.state = { ...this.state, beforeAfter: mode };
-    this.applyMasterGain();
+    this.applyEqCurve();
     this.emit();
   }
 
   setListeningPhon(phon: 55 | 85): void {
     this.state = { ...this.state, listeningPhon: phon };
-    this.applyMasterGain();
+    this.applyEqCurve();
     this.emit();
   }
 
@@ -266,7 +298,84 @@ export class StudioAudioBus {
     }
   }
 
+  /** Start a seamless loop of studio voices through the shared chain. */
+  startLoop(events: readonly LoopNote[], bpm: number, stepsPerCycle: number): boolean {
+    const context = this.ensureContext();
+    const input = this.input;
+    if (!context || !input || events.length === 0) return false;
+
+    this.stopLoop();
+    const cycle = Math.max(1, Math.min(256, Math.round(stepsPerCycle)));
+    const grouped = new Map<number, LoopNote[]>();
+    for (const event of events) {
+      if (!Number.isFinite(event.midi)) continue;
+      const step = ((Math.round(event.step) % cycle) + cycle) % cycle;
+      const bucket = grouped.get(step) ?? [];
+      bucket.push(event);
+      grouped.set(step, bucket);
+    }
+    if (grouped.size === 0) return false;
+
+    const loop = {
+      grouped,
+      stepSeconds: 60 / Math.max(30, Math.min(300, bpm)) / 4,
+      stepsPerCycle: cycle,
+      startTime: context.currentTime + 0.08,
+      nextStep: 0,
+      timer: 0,
+    };
+    this.loop = loop;
+    loop.timer = window.setInterval(() => this.tickLoop(), 60);
+    this.tickLoop();
+    this.state = { ...this.state, looping: true };
+    this.emit();
+    return true;
+  }
+
+  private tickLoop(): void {
+    const loop = this.loop;
+    const context = this.context;
+    const input = this.input;
+    if (!loop || !context || !input) return;
+
+    const horizon = context.currentTime + 0.2;
+    while (loop.startTime + loop.nextStep * loop.stepSeconds < horizon) {
+      const step = loop.nextStep % loop.stepsPerCycle;
+      const when = loop.startTime + loop.nextStep * loop.stepSeconds;
+      for (const event of loop.grouped.get(step) ?? []) {
+        playStudioVoice(
+          context,
+          input,
+          event.voice,
+          event.midi,
+          when,
+          Math.max(0.08, event.length * loop.stepSeconds * 0.9),
+          Math.max(0.05, Math.min(1, event.velocity)),
+        );
+      }
+      loop.nextStep++;
+      // Rebase every 64 cycles so float error never accumulates.
+      if (loop.nextStep >= loop.stepsPerCycle * 64) {
+        loop.startTime += loop.nextStep * loop.stepSeconds;
+        loop.nextStep = 0;
+      }
+    }
+  }
+
+  stopLoop(): void {
+    if (!this.loop) return;
+    window.clearInterval(this.loop.timer);
+    this.loop = null;
+    this.state = { ...this.state, looping: false };
+    this.emit();
+  }
+
+  get isLooping(): boolean {
+    return this.loop !== null;
+  }
+
   dispose(): void {
+    this.stopLoop();
     for (const filter of this.eqFilters) {
       try {
         filter.disconnect();

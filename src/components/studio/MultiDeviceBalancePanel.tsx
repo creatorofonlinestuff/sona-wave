@@ -26,6 +26,8 @@ export interface MultiDeviceBalancePanelProps {
   onChangeListeningMode: (mode: ListeningVolumeMode) => void;
   beforeAfter: 'before' | 'after';
   onChangeBeforeAfter: (mode: 'before' | 'after') => void;
+  looping: boolean;
+  onToggleLoop: () => void;
   isBalancedApplied: boolean;
   onApplyMultiDeviceBalance: () => void;
 }
@@ -38,6 +40,8 @@ export function MultiDeviceBalancePanel({
   onChangeListeningMode,
   beforeAfter,
   onChangeBeforeAfter,
+  looping,
+  onToggleLoop,
   isBalancedApplied,
   onApplyMultiDeviceBalance,
 }: MultiDeviceBalancePanelProps) {
@@ -54,6 +58,23 @@ export function MultiDeviceBalancePanel({
           <p className="card-sub">{summary.headline}</p>
         </div>
         <span className="acoustic-score">{summary.badgeText}</span>
+      </div>
+
+      <div className="acoustic-clash">
+        <div className="acoustic-clash-head">
+          <strong>Hear the whole mix</strong>
+          <span className="hint">
+            {looping ? 'Looping through your chosen speaker' : 'Same speaker choices as Song Studio'}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn btn-soft btn-sm"
+          onClick={onToggleLoop}
+          aria-pressed={looping}
+        >
+          {looping ? 'Stop playback' : 'Play the mix'}
+        </button>
       </div>
 
       <fieldset className="acoustic-group">

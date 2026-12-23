@@ -247,13 +247,13 @@ export function LiveSwaraLens({
         <Badge variant={pitchLocked ? 'ok' : 'outline'}>
           {pitchLocked ? 'pitch locked' : 'tracking'}
         </Badge>
-        <span className="hint mono">Sa {saHz.toFixed(1)} Hz</span>
+        <span className="hint mono">Sa {saHz < 200 ? 'low' : saHz < 400 ? 'middle' : 'high'} tuning</span>
         {frame ? (
           <span className="hint mono">
             {(smoothed?.pitchHz ?? frame.pitchHz) > 0
-              ? `${(smoothed?.pitchHz ?? frame.pitchHz).toFixed(1)} Hz`
+              ? 'pitch locked'
               : 'no pitch'}{' '}
-            · clarity {(frame.clarity * 100).toFixed(0)}% · HNR {frame.hnrDb.toFixed(0)} dB
+            · clarity {(frame.clarity * 100).toFixed(0)}%
           </span>
         ) : null}
       </div>
@@ -283,7 +283,15 @@ export function LiveSwaraLens({
         </div>
         <div>
           <span>Brightness</span>
-          <strong>{frame ? `${Math.round(frame.centroidHz)} Hz` : '–'}</strong>
+          <strong>
+            {frame
+              ? frame.centroidHz < 1500
+                ? 'warm'
+                : frame.centroidHz < 4000
+                  ? 'clear'
+                  : 'bright'
+              : '-'}
+          </strong>
         </div>
         <div>
           <span>Strongest</span>

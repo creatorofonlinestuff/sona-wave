@@ -134,7 +134,7 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
       osc.start();
       previewRef.current = { context, osc, handle };
       setPreviewing(true);
-      setStatus('Previewing a 110 Hz tone through the live shelves · move the slider to retune');
+      setStatus('Previewing a low tone through the live shelves · move the slider to retune');
     } catch {
       setStatus('Could not start the preview');
     }
@@ -157,10 +157,10 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
           </div>
           <div className="badge-row">
             <Badge variant={compensation.lowShelfDb >= 0 ? 'accent' : 'outline'}>
-              <Headphones size={10} /> low {compensation.lowShelfDb.toFixed(1)} dB
+              <Headphones size={10} /> low {compensation.lowShelfDb.toFixed(1)} warmth
             </Badge>
             <Badge variant={compensation.presenceDb >= 0 ? 'ok' : 'outline'}>
-              <Volume2 size={10} /> presence {compensation.presenceDb.toFixed(1)} dB
+              <Volume2 size={10} /> presence {compensation.presenceDb.toFixed(1)} shape
             </Badge>
             <Badge variant={guard.health === 'locked' ? 'ok' : guard.health === 'drifting' ? 'warn' : 'outline'}>
               <Gauge size={10} /> guard {guard.health}
@@ -177,7 +177,7 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
             value={[gainDb]}
             onValueChange={([value]) => setGainDb(value)}
             label="Playback gain"
-            valueLabel={`${gainDb > 0 ? '+' : ''}${gainDb} dB · ${Math.round(compensation.playbackPhon)} phon`}
+            valueLabel={`${gainDb > 0 ? '+' : ''}${gainDb} level · ${Math.round(compensation.playbackPhon)} loudness`}
           />
           <Slider
             aria-label="Reference loudness"
@@ -187,7 +187,7 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
             value={[referencePhon]}
             onValueChange={([value]) => setReferencePhon(value)}
             label="Mastering reference"
-            valueLabel={`${Math.round(compensation.referencePhon)} phon`}
+            valueLabel={`${Math.round(compensation.referencePhon)} loudness`}
           />
         </div>
 
@@ -204,15 +204,15 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
               {LISTENING_SCENARIOS[id].label}
             </Button>
           ))}
-          <Tooltip label={previewing ? 'Stop the compensation preview' : 'Hear the shelves on a 110 Hz tone'}>
+          <Tooltip label={previewing ? 'Stop the compensation preview' : 'Hear the shelves on a low tone'}>
             <Button size="sm" variant="outline" onClick={togglePreview}>
               {previewing ? 'Stop preview' : 'Preview EQ'}
             </Button>
           </Tooltip>
         </div>
         <p className="hint">
-          {preset.description} Reference {Math.round(compensation.referencePhon)} phon, listening at{' '}
-          {Math.round(compensation.playbackPhon)} phon.{status ? ` ${status}.` : ''}
+          {preset.description} Reference {Math.round(compensation.referencePhon)} loudness, listening at{' '}
+          {Math.round(compensation.playbackPhon)} loudness.{status ? ` ${status}.` : ''}
         </p>
 
         <div className="mastering-layout" style={{ marginTop: 10 }}>
@@ -222,7 +222,7 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
                 <Activity size={13} /> Compensation response
               </CardTitle>
               <CardDescription>
-                105 Hz low shelf · 3.2 kHz presence · zero at 1 kHz by definition
+                Low shelf · presence · zero at the reference by definition
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -237,9 +237,9 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
                 <path d={responsePath(compensation.curve)} />
               </svg>
               <div className="badge-row">
-                <Badge variant="accent">low shelf {compensation.lowShelfDb.toFixed(2)} dB</Badge>
-                <Badge variant="cool">presence {compensation.presenceDb.toFixed(2)} dB</Badge>
-                <Badge variant="outline">105 Hz / 3.2 kHz</Badge>
+                <Badge variant="accent">low warmth {compensation.lowShelfDb.toFixed(2)}</Badge>
+                <Badge variant="cool">presence {compensation.presenceDb.toFixed(2)}</Badge>
+                <Badge variant="outline">Two-band shape</Badge>
               </div>
             </CardContent>
           </Card>
@@ -258,18 +258,18 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
                 <Badge variant={guard.underruns === 0 ? 'ok' : 'warn'}>
                   {guard.underruns} underruns
                 </Badge>
-                <Badge variant="accent">p95 {guard.p95JitterMs.toFixed(1)} ms</Badge>
-                <Badge variant="cool">max {guard.maxJitterMs.toFixed(1)} ms</Badge>
+                <Badge variant="accent">p95 {guard.p95JitterMs.toFixed(1)} wobble</Badge>
+                <Badge variant="cool">max {guard.maxJitterMs.toFixed(1)} wobble</Badge>
                 <Badge variant="outline">
-                  <Timer size={10} /> {guard.recommendedLookaheadMs} ms lookahead
+                  <Timer size={10} /> {guard.recommendedLookaheadMs} lookahead
                 </Badge>
                 <Badge variant={guard.lateTicks === 0 ? 'ok' : 'warn'}>{guard.lateTicks} late</Badge>
               </div>
               <p className="hint">
-                {guard.ticks} scheduled blocks · mean |jitter| {guard.meanJitterMs.toFixed(1)} ms ·
+                {guard.ticks} scheduled blocks · mean steadiness {guard.meanJitterMs.toFixed(1)} ·
                 drift {guard.driftMs >= 0 ? '+' : ''}
-                {guard.driftMs.toFixed(1)} ms · the AudioWorklet bridge is optional and falls back to
-                the main-thread look-ahead queue.
+                {guard.driftMs.toFixed(1)} · the live audio bridge is optional and falls back to
+                the built-in queue.
               </p>
             </CardContent>
           </Card>
@@ -278,7 +278,7 @@ export function PsychoacousticPanel({ className }: { className?: string }) {
         <div className="badge-row" style={{ marginTop: 10 }}>
           {referenceContour.map((point, index) => (
             <Badge key={point.frequency} variant="outline">
-              {point.frequency} Hz · {point.spl.toFixed(1)} → {playbackContour[index].spl.toFixed(1)} dB
+              band · {point.spl.toFixed(1)} → {playbackContour[index].spl.toFixed(1)}
             </Badge>
           ))}
         </div>

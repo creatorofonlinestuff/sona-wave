@@ -53,7 +53,7 @@ test('plays piano and guitar notes, then runs Music Check diagnostics', async ({
 
   await page.getByRole('radio', { name: 'Music Check' }).click();
   await expect(page.getByRole('heading', { name: /Music Check & Studio IT/i })).toBeVisible();
-  await expect(page.getByText(/Integrated/i).first()).toBeVisible();
+  await expect(page.getByText(/Loudness/i).first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 

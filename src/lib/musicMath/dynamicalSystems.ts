@@ -31,6 +31,10 @@ export interface PocketTrackAdjustment {
   /** Suggested timing nudge in milliseconds to lock into the pocket. */
   nudgeMs: number;
   tightenedOnsetsSec: number[];
+  /** Final collective phase angle in radians, for the orbit view. */
+  phaseRad: number;
+  /** Anchor weight in [0.1, 2]. */
+  weight: number;
 }
 
 export interface KuramotoPocketAnalysis {
@@ -74,6 +78,8 @@ export interface SpectralMaskingAnalysis {
   clarityScore: number;
   maskingRatio: number;
   collisions: BarkBandCollision[];
+  /** Per-band contention in [0, 1] for the space ribbons. */
+  bandOverlap: number[];
   suggestedSupportGainScale: number;
   nudge: string;
 }
@@ -184,6 +190,8 @@ export function analyzeAndTightenPocket(
       tightenedOnsetsSec: track.onsetsSec.map((onset) =>
         Math.max(0, Number((onset + nudgeSec).toFixed(5))),
       ),
+      phaseRad: Number(theta[index].toFixed(4)),
+      weight: weights[index],
     };
   });
 
@@ -368,6 +376,7 @@ export function analyzeSpectralMasking(
   let totalLeadEnergy = 0;
   let maskedLeadEnergy = 0;
   const rawCollisions: BarkBandCollision[] = [];
+  const bandOverlap = new Array<number>(24).fill(0);
 
   for (let band = 0; band < 24; band++) {
     const lead = leadEnergy[band];
@@ -375,6 +384,7 @@ export function analyzeSpectralMasking(
     totalLeadEnergy += lead;
     if (lead > 1e-9 && support > 1e-9) {
       const contention = support / (lead + support);
+      bandOverlap[band] = Number(Math.min(1, contention).toFixed(4));
       maskedLeadEnergy += lead * contention;
       if (contention >= 0.45) {
         rawCollisions.push({
@@ -402,6 +412,7 @@ export function analyzeSpectralMasking(
     clarityScore,
     maskingRatio: Number(maskingRatio.toFixed(4)),
     collisions,
+    bandOverlap,
     suggestedSupportGainScale: Number(Math.max(0.68, 1 - maskingRatio * 0.42).toFixed(3)),
     nudge:
       collisions.length === 0 || clarityScore >= 82

@@ -135,6 +135,8 @@ describe('acoustic studio panels', () => {
         onChangeListeningMode={onChangeListeningMode}
         beforeAfter="after"
         onChangeBeforeAfter={vi.fn()}
+        looping={false}
+        onToggleLoop={vi.fn()}
         isBalancedApplied={false}
         onApplyMultiDeviceBalance={onApply}
       />,

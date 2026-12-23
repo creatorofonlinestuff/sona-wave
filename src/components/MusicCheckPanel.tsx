@@ -38,7 +38,56 @@ import {
   aggregateStemEq,
   listeningAdjustedCurve,
   studioAudioBus,
+  type LoopNote,
 } from '../lib/audio/studioAudioBus';
+
+/** Flatten the current arrangement into loopable studio voices. */
+function arrangementLoopNotes(arrangement: Arrangement): LoopNote[] {
+  const events: LoopNote[] = [];
+  const clampVelocity = (value: number): number =>
+    Math.max(0.05, Math.min(1, value > 1 ? value / 127 : value));
+
+  const addTrack = (notes: Arrangement['melody'], voice: LoopNote['voice']): void => {
+    for (const note of notes) {
+      events.push({
+        step: note.step,
+        midi: note.midi,
+        length: note.length,
+        velocity: clampVelocity(note.velocity),
+        voice,
+      });
+    }
+  };
+
+  addTrack(arrangement.melody, 'bansuri');
+  addTrack(arrangement.chords, 'piano');
+  addTrack(arrangement.bass, 'bass');
+
+  const drumVoices: Array<[keyof Arrangement['drums'], number, number]> = [
+    ['kick', 36, 0.9],
+    ['snare', 38, 0.75],
+    ['hat', 42, 0.5],
+    ['tabla', 45, 0.8],
+  ];
+  for (const [voice, midi, velocity] of drumVoices) {
+    for (const step of arrangement.drums[voice]) {
+      events.push({ step, midi, length: 1, velocity, voice: 'percussion' });
+    }
+  }
+
+  if (events.length === 0) {
+    for (let step = 0; step < 16; step += 4) {
+      for (const midi of [60, 64, 67]) {
+        events.push({ step, midi, length: 3, velocity: 0.55, voice: 'piano' });
+      }
+    }
+    for (let step = 0; step < 16; step += 2) {
+      events.push({ step, midi: 36, length: 1, velocity: 0.8, voice: 'percussion' });
+    }
+  }
+
+  return events;
+}
 import { corpusInsights, matchCorpus, songFeatures } from '../lib/corpus/openMusicCorpus';
 import type { StudioSong, StudioTrack } from '../lib/songStudio';
 
@@ -107,6 +156,7 @@ export function MusicCheckPanel({
   const [listeningMode, setListeningMode] = useState<ListeningVolumeMode>('studio_reference');
   const [balancedApplied, setBalancedApplied] = useState(false);
   const [beforeAfter, setBeforeAfter] = useState<'before' | 'after'>('after');
+  const [looping, setLooping] = useState(false);
   const deviceMastering = useMemo(
     () => solveMinimaxDeviceMastering(stemProfilesFromArrangement(arrangement), 16),
     [arrangement],
@@ -127,6 +177,13 @@ export function MusicCheckPanel({
   useEffect(() => {
     studioAudioBus.setDevice(activeDevice);
   }, [activeDevice]);
+
+  useEffect(
+    () => () => {
+      studioAudioBus.stopLoop();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!balancedApplied) return;
@@ -384,15 +441,15 @@ export function MusicCheckPanel({
           </div>
 
           <div className="readout-grid">
-            <Readout label="Integrated" value={formatLufs(mix.integratedLufs)} unit="LUFS" />
-            <Readout label="Short term" value={formatLufs(mix.shortTermLufs)} unit="LUFS" />
-            <Readout label="True peak" value={formatDb(mix.truePeakDbtp)} unit="dBTP" />
+            <Readout label="Loudness" value={formatLufs(mix.integratedLufs)} unit="overall" />
+            <Readout label="Recent loudness" value={formatLufs(mix.shortTermLufs)} unit="recent" />
+            <Readout label="Headroom" value={formatDb(mix.truePeakDbtp)} unit="peak" />
             <Readout
               label="Phase"
               value={mix.correlation.toFixed(2)}
-              unit={mix.correlation < 0 ? 'mono risk' : 'corr'}
+              unit={mix.correlation < 0 ? 'mono risk' : 'phase'}
             />
-            <Readout label="Crest" value={mix.crestFactor.toFixed(1)} unit="dB" />
+            <Readout label="Punch" value={mix.crestFactor.toFixed(1)} unit="dynamic" />
             <Readout label="Low bands" value={Math.round((mix.bands.sub + mix.bands.low) * 100)} unit="%" />
           </div>
 
@@ -430,7 +487,22 @@ export function MusicCheckPanel({
             onChangeBeforeAfter={(mode) => {
               setBeforeAfter(mode);
               if (balancedApplied) studioAudioBus.setBeforeAfter(mode);
-              studioAudioBus.previewChord([60, 64, 67]);
+              if (!looping) studioAudioBus.previewChord([60, 64, 67]);
+            }}
+            looping={looping}
+            onToggleLoop={() => {
+              if (looping) {
+                studioAudioBus.stopLoop();
+                setLooping(false);
+              } else {
+                setLooping(
+                  studioAudioBus.startLoop(
+                    arrangementLoopNotes(arrangement),
+                    arrangement.bpm,
+                    Math.max(16, arrangement.steps),
+                  ),
+                );
+              }
             }}
             isBalancedApplied={balancedApplied}
             onApplyMultiDeviceBalance={() => {

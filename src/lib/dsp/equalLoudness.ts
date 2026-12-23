@@ -153,7 +153,7 @@ export const LISTENING_SCENARIOS: Record<ListeningScenario, ListeningScenarioPre
     referencePhon: 80,
     bassTrimDb: -2.5,
     presenceTrimDb: -1,
-    description: 'Sealed coupling lifts the bass; the 2-5 kHz band sits close to the ear.',
+    description: 'Sealed coupling lifts the bass; the upper presence sits close to the ear.',
   },
   'living-room-speakers': {
     id: 'living-room-speakers',

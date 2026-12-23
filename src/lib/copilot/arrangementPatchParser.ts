@@ -17,6 +17,8 @@ import {
   type StudioSong,
   type StudioTrack,
 } from '../songStudio';
+import { optimizeVoiceLeading } from '../musicMath/spectralVoiceOptimizer';
+import type { VoicedChord } from '../studio/polyphonicArrangementEngine';
 
 export interface ValidatedVoicing {
   readonly stemId: string;
@@ -269,9 +271,24 @@ export function arrangementSliceFromPatch(patch: ValidatedArrangementPatch): Stu
 const COPILOT_VOICE_TRACK_ID = 'copilot-voices';
 const COPILOT_PULSE_TRACK_ID = 'copilot-pulse';
 
+/** Octave placements that keep the patch's pitch classes but move smoothly. */
+function voicingCandidates(pitches: readonly number[]): VoicedChord[] {
+  const candidates: VoicedChord[] = [];
+  for (const shift of [-24, -12, 0, 12, 24]) {
+    const shifted = Array.from(
+      new Set(pitches.map((pitch) => Math.round(Math.min(96, Math.max(24, pitch + shift))))),
+    ).sort((a, b) => a - b);
+    if (shifted.length > 0) {
+      candidates.push({ symbol: 'voice', midiNotes: shifted });
+    }
+  }
+  return candidates;
+}
+
 /**
  * Fold a validated patch into a song: one piano-style voicing track and one
- * pulse track, replacing only previous co-pilot tracks.
+ * pulse track, replacing only previous co-pilot tracks. Voicings are smoothed
+ * against the previous chord so the transition stays neo-Riemannian-smooth.
  */
 export function applyArrangementPatchToSong(
   song: StudioSong,
@@ -282,8 +299,20 @@ export function applyArrangementPatchToSong(
   );
 
   const voiceNotes: StudioNote[] = [];
+  let previous: VoicedChord = {
+    symbol: 'anchor',
+    midiNotes: song.tracks
+      .flatMap((track) => track.notes.map((note) => note.midi))
+      .slice(-4)
+      .sort((a, b) => a - b),
+  };
+  if (previous.midiNotes.length === 0) previous = { symbol: 'anchor', midiNotes: [48, 55, 60, 64] };
+
   patch.suggestedVoicings.forEach((voicing, index) => {
-    for (const pitch of voicing.pitches) {
+    const choice = optimizeVoiceLeading(previous, voicingCandidates(voicing.pitches));
+    const midiNotes = choice?.best.midiNotes ?? [...voicing.pitches];
+    previous = { symbol: voicing.label, midiNotes };
+    for (const pitch of midiNotes) {
       voiceNotes.push({
         step: index * 4,
         midi: pitch,

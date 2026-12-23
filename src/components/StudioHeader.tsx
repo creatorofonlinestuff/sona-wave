@@ -112,7 +112,6 @@ function TonicReadout({
       </span>
       <div className="transport-tonic-value mono">
         <strong>{tonicHz.toFixed(2)}</strong>
-        <span className="transport-unit">Hz</span>
       </div>
       <span className="transport-readout-sub" title={`${scaleName} · ${thaatName}`}>
         {scaleName}
@@ -242,7 +241,7 @@ export function StudioHeader({
               </div>
               <Slider
                 label="Bed level"
-                valueLabel={`${ambientLevel} dB`}
+                valueLabel={`${ambientLevel} level`}
                 value={[ambientLevel]}
                 min={-36}
                 max={-18}

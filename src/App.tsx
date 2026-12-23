@@ -932,7 +932,7 @@ export default function App() {
       engine.setDroneMode(drone.mode);
       setAmbientLevel(drone.levelDb);
       if (!ambientOn && (await ensureAudio())) setAmbientOn(true);
-      notify(`Tanpura ${drone.mode === 'sa-ma' ? 'Sa–Ma' : 'Sa–Pa'} · ${drone.levelDb} dB`);
+      notify(`Tanpura ${drone.mode === 'sa-ma' ? 'Sa–Ma' : 'Sa–Pa'} · ${drone.levelDb} level`);
     },
     [engine, ambientOn, ensureAudio, notify],
   );
@@ -1923,7 +1923,6 @@ export default function App() {
           <span className="status-dot" />
           {audioReady ? 'Audio live' : 'Audio idle'}
         </span>
-        <span className="status-item">{(sampleRate / 1000).toFixed(1)} kHz</span>
         <span className="status-item">{getScale(scaleId).name}</span>
         <span className="status-item">{tuning}</span>
         <span className="status-item">

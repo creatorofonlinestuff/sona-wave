@@ -228,7 +228,9 @@ export function HarmonyPanel({
             Shruti / interval telemetry · {tuning}
           </p>
           <div className="tag-row">
-            <span className="tag tag--accent">Sa {saFrequency.toFixed(1)} Hz</span>
+            <span className="tag tag--accent">
+              Sa {saFrequency < 200 ? 'low' : saFrequency < 400 ? 'middle' : 'high'} register
+            </span>
             {telemetry.map((reading) => (
               <span
                 className="tag"

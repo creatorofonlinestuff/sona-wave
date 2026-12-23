@@ -249,7 +249,7 @@ export function CoPilotPanel({
           {model ? (
             <span className="hint mono copilot-provenance">
               {model}
-              {latencyMs !== undefined ? ` · ${Math.round(latencyMs)} ms` : ''}
+              {latencyMs !== undefined ? ` · ${latencyMs < 1200 ? 'quick' : 'steady'}` : ''}
             </span>
           ) : null}
         </div>

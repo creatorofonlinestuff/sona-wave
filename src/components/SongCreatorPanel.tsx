@@ -90,7 +90,7 @@ export function SongCreatorPanel({ className }: { className?: string }) {
             Song Creator
           </h2>
           <p className="card-sub">
-            PPR harmony, Markov melody, NMF stems, HRTF room, LUFS master and a fingerprint of its own mix.
+            Rich harmony, memorable melody, layered parts, a room of its own, a balanced master and a fingerprint of its own mix.
           </p>
         </div>
         <Badge variant="accent">
@@ -183,9 +183,9 @@ export function SongCreatorPanel({ className }: { className?: string }) {
             <Badge variant="accent">{song.title}</Badge>
             <Badge variant="ok">{describeSong(song)}</Badge>
             <Badge variant="cool">
-              <Gauge size={10} /> {song.analysis.lufs.toFixed(1)} LUFS
+              <Gauge size={10} /> Loudness {song.analysis.lufs.toFixed(1)}
             </Badge>
-            <Badge variant="warm">{song.analysis.truePeakDbtp.toFixed(1)} dBTP</Badge>
+            <Badge variant="warm">{song.analysis.truePeakDbtp.toFixed(1)} peak</Badge>
             <Badge variant="cool">{song.analysis.loudnessRangeLu.toFixed(1)} LU LRA</Badge>
             <Badge variant="outline">
               <Waves size={10} /> {song.analysis.waveformBytes} B waveform
@@ -290,7 +290,7 @@ export function SongCreatorPanel({ className }: { className?: string }) {
                 </CardTitle>
                 <CardDescription>
                   pYIN voiced {(song.analysis.pitchVoicedRatio * 100).toFixed(0)}% · median{' '}
-                  {song.analysis.pitchMedianHz.toFixed(1)} Hz
+                  {song.analysis.pitchMedianHz.toFixed(0)} pitch
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -310,12 +310,12 @@ export function SongCreatorPanel({ className }: { className?: string }) {
                 </CardTitle>
                 <CardDescription>
                   NMF divergence {song.analysis.nmfDivergence.toFixed(1)} · limiter −
-                  {song.analysis.limiterReductionDb.toFixed(1)} dB
+                  {song.analysis.limiterReductionDb.toFixed(1)} easing
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="badge-row">
-                  <Badge variant="outline">ST {song.analysis.shortTermLufs.toFixed(1)} LUFS</Badge>
+                  <Badge variant="outline">Recent {song.analysis.shortTermLufs.toFixed(1)}</Badge>
                   <Badge variant="outline">LRA {song.analysis.loudnessRangeLu.toFixed(1)} LU</Badge>
                   <Badge variant="accent">
                     SH-{song.analysis.ambisonic.order} · {song.analysis.ambisonic.channels} ch ·{' '}
@@ -347,7 +347,7 @@ export function SongCreatorPanel({ className }: { className?: string }) {
               <CardContent>
                 <div className="badge-row">
                   <Badge variant="ok">
-                    <Timer size={10} /> {song.analysis.clockOffsetMs.toFixed(1)} ms clock
+                    <Timer size={10} /> clock {song.analysis.clockOffsetMs.toFixed(1)}
                   </Badge>
                   <Badge variant="outline">{song.analysis.roomPacketBytes} B room deltas</Badge>
                   <Badge variant="warm">buffer {song.delivery.bufferSeconds.toFixed(1)} s</Badge>

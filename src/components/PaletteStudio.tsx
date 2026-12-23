@@ -151,7 +151,7 @@ export function PaletteStudio({
 
           <p className="section-label">Audio-feature palette</p>
           <p className="hint">
-            tone centre → hue θ · RMS → chroma C · consonance → lightness spread L
+            tone centre → hue θ · body → chroma C · consonance → lightness spread L
           </p>
           <div className="control-grid">
             <Slider
@@ -161,10 +161,12 @@ export function PaletteStudio({
               max={8000}
               step={10}
               onChange={(value) => updateFeature({ spectralCentroid: value })}
-              format={(value) => `${Math.round(value)} Hz`}
+              format={(value) =>
+                value < 500 ? 'warm' : value < 2000 ? 'body' : value < 5000 ? 'presence' : 'air'
+              }
             />
             <Slider
-              label="RMS energy"
+              label="Body energy"
               value={features.rms}
               min={0.01}
               max={1}

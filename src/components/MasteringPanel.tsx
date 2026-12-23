@@ -33,7 +33,7 @@ function GainReduction({ getValue }: { getValue: () => number }) {
       const value = Math.abs(getValue());
       smoothed = Math.max(value, smoothed * 0.9);
       if (fillRef.current) fillRef.current.style.width = `${Math.min(100, smoothed * 8)}%`;
-      if (valueRef.current) valueRef.current.textContent = `−${smoothed.toFixed(1)} dB`;
+      if (valueRef.current) valueRef.current.textContent = `-${smoothed.toFixed(1)} easing`;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -46,7 +46,7 @@ function GainReduction({ getValue }: { getValue: () => number }) {
         <div className="meter-fill" ref={fillRef} />
       </div>
       <span className="val" ref={valueRef}>
-        0.0 dB
+        0.0 easing
       </span>
     </>
   );
@@ -139,7 +139,7 @@ export function MasteringPanel({
                 <span className="val">
                   {key === 'width' || key === 'drive'
                     ? `${Math.round(master[key] * 100)}%`
-                    : `${formatSigned(master[key])}${key === 'compRatio' ? ':1' : key === 'compThreshold' || key === 'limiterCeiling' ? ' dB' : ' dB'}`}
+                    : `${formatSigned(master[key])}${key === 'compRatio' ? ':1' : ''}`}
                 </span>
               </div>
             ))}
@@ -161,10 +161,10 @@ export function MasteringPanel({
           </div>
           <RoughnessMeter freqs={roughFreqs} />
           <div className="readout-grid">
-            <Readout label="Sample rate" value={(sampleRate / 1000).toFixed(1)} unit="kHz" />
-            <Readout label="Harmony" value="TS" unit="fallback" />
-            <Readout label="Bounce" value="Offline" unit="ctx" />
-            <Readout label="Ceiling" value={master.limiterCeiling.toFixed(1)} unit="dBTP" />
+            <Readout label="Source" value="Studio" unit="clean" />
+            <Readout label="Harmony" value="Built-in" unit="engine" />
+            <Readout label="Bounce" value="Offline" unit="render" />
+            <Readout label="Ceiling" value={master.limiterCeiling.toFixed(1)} unit="ceiling" />
           </div>
         </div>
       </div>
@@ -176,7 +176,7 @@ export function MasteringPanel({
             <Icon name="download" size={12} />
             Bounce · stems · MIDI
           </p>
-          <p className="hint">Four bars, normalized 16-bit WAV at 44.1 kHz.</p>
+          <p className="hint">Four bars, normalized 16-bit WAV at studio quality.</p>
         </div>
       </div>
       <div className="btn-row">

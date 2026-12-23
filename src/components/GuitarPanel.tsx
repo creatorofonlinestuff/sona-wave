@@ -270,7 +270,7 @@ export function GuitarPanel({
         </div>
       </div>
       <p className="hint" style={{ marginTop: 8 }}>
-        Fret bend applies to every pluck · strumming schedules an 18 ms inter-string rake ·
+        Fret bend applies to every pluck · strumming schedules a quick inter-string rake ·
         chord tones light up on the neck.
       </p>
     </section>

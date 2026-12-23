@@ -1676,7 +1676,7 @@ select:focus,
   font-variant-numeric: tabular-nums;
 }
 
-.lufs-display {
+.loudness-display {
   display: flex;
   gap: 18px;
   align-items: baseline;
@@ -1688,7 +1688,7 @@ select:focus,
   margin-bottom: 12px;
 }
 
-.lufs-display .lufs-primary {
+.loudness-display .loudness-primary {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: clamp(26px, 3vw, 34px);
@@ -1697,7 +1697,7 @@ select:focus,
   color: var(--accent-warm-text);
 }
 
-.lufs-display .lufs-meta {
+.loudness-display .loudness-meta {
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
@@ -1707,7 +1707,7 @@ select:focus,
   letter-spacing: 0.08em;
 }
 
-.lufs-display .lufs-meta strong {
+.loudness-display .loudness-meta strong {
   display: block;
   font-family: var(--font-mono);
   font-size: 13px;
@@ -6900,4 +6900,39 @@ input[type='range']:active::-webkit-slider-thumb {
 
 .copilot-arrangement .copilot-actions {
   flex-wrap: wrap;
+}
+
+/* Harmonic orbit and space ribbons */
+.harmonic-orbit {
+  display: block;
+  width: 100%;
+  height: 128px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.orbit-ring {
+  transform-origin: 64px 64px;
+  animation: orbit-spin 18s linear infinite;
+}
+
+@keyframes orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.orbit-caption {
+  fill: var(--text-tertiary);
+  font-family: var(--font-sans);
+  font-size: 7px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ring {
+    animation: none;
+  }
 }

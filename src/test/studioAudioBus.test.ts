@@ -120,4 +120,25 @@ describe('studioAudioBus', () => {
     expect(() => silent.previewChord([60])).not.toThrow();
     expect(silent.getState().deviceId).toBe('studio');
   });
+
+  it('runs and stops a sustained studio loop', () => {
+    const { context, oscillators } = mockContext();
+    const bus = new StudioAudioBus(() => context);
+
+    expect(
+      bus.startLoop(
+        [{ step: 0, midi: 60, length: 1, velocity: 0.5, voice: 'piano' }],
+        120,
+        8,
+      ),
+    ).toBe(true);
+    expect(bus.isLooping).toBe(true);
+    expect(bus.getState().looping).toBe(true);
+    expect(oscillators.length).toBeGreaterThan(0);
+
+    bus.stopLoop();
+    expect(bus.isLooping).toBe(false);
+    expect(bus.getState().looping).toBe(false);
+    bus.dispose();
+  });
 });

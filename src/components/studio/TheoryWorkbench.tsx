@@ -515,7 +515,7 @@ export function TheoryWorkbench({
               <Waves size={12} /> Live music check
             </p>
             <span className="hint mono">
-              {heldNotes.length} held · {phrase.length} events · σ grid {gridMs.toFixed(0)} ms
+              {heldNotes.length} held · {phrase.length} events · σ grid {gridMs < 250 ? 'fine' : gridMs < 600 ? 'steady' : 'wide'}
             </span>
           </div>
           <div className="theory-live-list">

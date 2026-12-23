@@ -448,7 +448,7 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
       setInputSource(source);
       setInputLabel(snapshot.label);
       setAnalysers(liveInput().getAnalysers());
-      setInputStatus(`Live · ${snapshot.label} @ ${Math.round(snapshot.sampleRate)} Hz`);
+      setInputStatus(`Live · ${snapshot.label}`);
       setLiveChord(null);
       setLiveTempo(null);
       chordTrackerRef.current?.reset();
@@ -637,13 +637,13 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
           </Badge>
           <Badge variant="ok">{(ratio * 100).toFixed(1)}% smaller</Badge>
           <Badge variant="cool">
-            <Timer /> {pivot.elapsedMs.toFixed(2)} ms pivot
+            <Timer /> {pivot.elapsedMs < 50 ? 'quick' : 'steady'} pivot
           </Badge>
           <Badge variant={jitter.underruns === 0 ? 'ok' : 'warn'}>
             {jitter.underruns} underruns
           </Badge>
           <Badge variant={Math.abs(clockSync.offsetMs) < 15 ? 'ok' : 'warn'}>
-            <Radio /> Listen-along {clockSync.offsetMs.toFixed(1)} ms
+            <Radio /> Listen-along {Math.abs(clockSync.offsetMs) < 15 ? 'in sync' : 'nudged'}
           </Badge>
         </div>
       </div>
@@ -836,7 +836,7 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
                   <CardHeader>
                     <CardTitle>{label[0].toUpperCase() + label.slice(1)}</CardTitle>
                     <CardDescription>
-                      {profile ? `${Math.round(profile.centroidHz)} Hz brightness · flux ${profile.flux.toFixed(2)}` : 'unassigned component'}
+                      {profile ? `${Math.round(profile.centroidHz)} brightness · motion ${profile.flux.toFixed(2)}` : 'unassigned component'}
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -943,9 +943,9 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
               </CardHeader>
               <CardContent>
                 <div className="badge-row">
-                  <Badge variant="accent">{formatLufs(loudness.integratedLufs)} LUFS</Badge>
+                  <Badge variant="accent">Loudness {formatLufs(loudness.integratedLufs)}</Badge>
                   <Badge variant="warm">{formatDb(loudness.truePeakDbtp)} dBTP</Badge>
-                  <Badge variant="cool">{loudness.rangeDb.toFixed(1)} dB range</Badge>
+                  <Badge variant="cool">{loudness.rangeDb.toFixed(1)} range</Badge>
                 </div>
               </CardContent>
             </Card>
@@ -981,10 +981,10 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
               <CardContent>
                 <div className="badge-row">
                   <Badge variant={Math.abs(clockSync.offsetMs - 12) < 15 ? 'ok' : 'warn'}>
-                    {clockSync.offsetMs.toFixed(1)} ms offset
+                    offset {clockSync.offsetMs.toFixed(1)}
                   </Badge>
-                  <Badge variant="outline">{clockSync.delayMs.toFixed(1)} ms RTT</Badge>
-                  <Badge variant="cool">jitter {clockSync.jitterMs.toFixed(1)} ms</Badge>
+                  <Badge variant="outline">round trip {clockSync.delayMs.toFixed(1)}</Badge>
+                  <Badge variant="cool">wobble {clockSync.jitterMs.toFixed(1)}</Badge>
                 </div>
               </CardContent>
             </Card>

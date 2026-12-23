@@ -149,10 +149,10 @@ export function SynthPanel({
         ) : null}
 
         <div className="control-grid">
-          <Slider label="Attack" value={params.attack} min={0.001} max={1.5} step={0.001} onChange={(value) => onChange({ attack: value })} format={(value) => `${Math.round(value * 1000)} ms`} />
-          <Slider label="Decay" value={params.decay} min={0.01} max={1.5} step={0.01} onChange={(value) => onChange({ decay: value })} format={(value) => `${Math.round(value * 1000)} ms`} />
+          <Slider label="Attack" value={params.attack} min={0.001} max={1.5} step={0.001} onChange={(value) => onChange({ attack: value })} format={(value) => (value < 0.05 ? 'snap' : value < 0.3 ? 'quick' : value < 0.8 ? 'rounded' : 'slow')} />
+          <Slider label="Decay" value={params.decay} min={0.01} max={1.5} step={0.01} onChange={(value) => onChange({ decay: value })} format={(value) => (value < 0.05 ? 'snap' : value < 0.3 ? 'quick' : value < 0.8 ? 'rounded' : 'slow')} />
           <Slider label="Sustain" value={params.sustain} min={0.02} max={1} step={0.01} onChange={(value) => onChange({ sustain: value })} format={(value) => `${Math.round(value * 100)}%`} />
-          <Slider label="Release" value={params.release} min={0.02} max={2.5} step={0.01} onChange={(value) => onChange({ release: value })} format={(value) => `${Math.round(value * 1000)} ms`} />
+          <Slider label="Release" value={params.release} min={0.02} max={2.5} step={0.01} onChange={(value) => onChange({ release: value })} format={(value) => (value < 0.05 ? 'snap' : value < 0.3 ? 'quick' : value < 0.8 ? 'rounded' : 'slow')} />
         </div>
 
         {!compact ? (
@@ -172,7 +172,7 @@ export function SynthPanel({
               </div>
             </div>
             <div className="control-grid">
-              <Slider label="Cutoff" value={params.cutoff} min={80} max={12000} step={10} onChange={(value) => onChange({ cutoff: value })} format={(value) => (value >= 1000 ? `${(value / 1000).toFixed(2)} kHz` : `${Math.round(value)} Hz`)} />
+              <Slider label="Cutoff" value={params.cutoff} min={80} max={12000} step={10} onChange={(value) => onChange({ cutoff: value })} format={(value) => (value < 500 ? 'warmth' : value < 1500 ? 'body' : value < 4000 ? 'presence' : 'air')} />
               <Slider label="Resonance" value={params.resonance} min={0.1} max={18} step={0.1} onChange={(value) => onChange({ resonance: value })} format={(value) => `Q ${value.toFixed(1)}`} />
               <Slider label="Detune" value={params.detune} min={-24} max={24} step={1} onChange={(value) => onChange({ detune: value })} format={(value) => `${value} ct`} />
               <Slider label="Osc mix" value={params.mix} min={0} max={1} step={0.01} onChange={(value) => onChange({ mix: value })} format={(value) => `${Math.round(value * 100)}%`} />

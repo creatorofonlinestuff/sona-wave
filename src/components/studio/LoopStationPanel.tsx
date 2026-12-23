@@ -516,7 +516,7 @@ export function LoopStationPanel({
                   Solo
                 </button>
                 <label className="loop-gain">
-                  <span className="mono">{track.gainDb > 0 ? '+' : ''}{track.gainDb.toFixed(0)} dB</span>
+                  <span className="mono">level {track.gainDb > 0 ? '+' : ''}{track.gainDb.toFixed(0)}</span>
                   <input
                     type="range"
                     min={-24}
@@ -566,7 +566,7 @@ export function LoopStationPanel({
           Focus this panel: <kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>1-4</kbd> select track
         </span>
         <span className="hint mono">
-          loop {length} samples · grid {Math.round((60000 / state.bpm / 4 / 1000) * state.sampleRate) / 1000} ms
+          loop {length} points · locked to the beat
         </span>
       </div>
 

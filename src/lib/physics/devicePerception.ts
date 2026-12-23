@@ -105,7 +105,7 @@ export const DEVICE_PROFILES: Record<DeviceId, DeviceProfile> = {
     id: 'earbuds',
     label: 'Commuter earbuds',
     shortLabel: 'Earbuds',
-    summary: 'Budget in-ears: thick sub-bass, a recessed low middle, a sharp hiss around 5.5 kHz and a soft top.',
+    summary: 'Budget in-ears: thick sub-bass, a recessed low middle, a sharp hiss in the upper presence and a soft top.',
     stages: [
       SHELF('lowshelf', 90, 6),
       PEAK(420, -3, 1),
