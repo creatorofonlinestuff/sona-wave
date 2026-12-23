@@ -16,7 +16,11 @@ import {
 } from '../physics/psychoacousticMastering';
 import type { AcousticBodyPreset } from '../physics/gamakaResonatorField';
 import { createDeviceChain, type DeviceChain } from './deviceChain';
-import { loudnessMatchGainForCurve } from './perceptualLoudness';
+import {
+  loudnessMatchGainForCurve,
+  programLoudnessMatchGain,
+  softKneeLimiterCurve,
+} from './perceptualLoudness';
 import { playStudioVoice } from './studioVoices';
 import type { StudioVoice } from '../songStudio';
 
@@ -27,6 +31,7 @@ export interface AuditionBusState {
   beforeAfter: 'before' | 'after';
   listeningPhon: 55 | 85;
   looping: boolean;
+  referencing: boolean;
 }
 
 export interface LoopNote {
@@ -98,8 +103,12 @@ export class StudioAudioBus {
   private context: AudioContext | null = null;
   private input: GainNode | null = null;
   private master: GainNode | null = null;
+  private headroom: WaveShaperNode | null = null;
   private chain: DeviceChain | null = null;
   private eqFilters: BiquadFilterNode[] = [];
+  private programReference: Float32Array[] | null = null;
+  private programSampleRate = 48_000;
+  private referenceSource: AudioBufferSourceNode | null = null;
   private listeners = new Set<Listener>();
   private visibilityBound = false;
   private loop: {
@@ -117,6 +126,7 @@ export class StudioAudioBus {
     beforeAfter: 'after',
     listeningPhon: 85,
     looping: false,
+    referencing: false,
   };
 
   constructor(contextFactory?: ContextFactory) {
@@ -154,6 +164,13 @@ export class StudioAudioBus {
     return { before, after };
   }
 
+  private loudnessGain(curve: readonly number[]): number {
+    if (this.programReference && this.programReference.some((channel) => channel.length > 0)) {
+      return programLoudnessMatchGain(this.programReference, curve, this.programSampleRate);
+    }
+    return loudnessMatchGain(curve);
+  }
+
   private applyEqCurve(): void {
     const context = this.context;
     if (!context) return;
@@ -169,7 +186,7 @@ export class StudioAudioBus {
       // Match the shaped side to the bypass side so A/B compares tone, not volume.
       const gain =
         this.state.beforeAfter === 'after'
-          ? loudnessMatchGain(after) / Math.max(0.2, loudnessMatchGain(before))
+          ? this.loudnessGain(after) / Math.max(0.2, this.loudnessGain(before))
           : 1;
       this.master.gain.setTargetAtTime(gain, context.currentTime, RAMP_TIME_CONSTANT);
     }
@@ -231,10 +248,15 @@ export class StudioAudioBus {
     }
     cursor.connect(chain.input);
     chain.output.connect(master);
-    master.connect(context.destination);
+    const headroom = context.createWaveShaper();
+    headroom.curve = softKneeLimiterCurve(-1);
+    headroom.oversample = '2x';
+    master.connect(headroom);
+    headroom.connect(context.destination);
 
     this.input = input;
     this.master = master;
+    this.headroom = headroom;
     this.eqFilters = eqFilters;
     this.chain = chain;
     this.bindVisibility();
@@ -273,6 +295,72 @@ export class StudioAudioBus {
     this.state = { ...this.state, listeningPhon: phon };
     this.applyEqCurve();
     this.emit();
+  }
+
+  /**
+   * Supply the actual program material used for loudness matching. Only the
+   * first four seconds of up to two channels are kept.
+   */
+  setProgramReference(channels: readonly Float32Array[], sampleRate = 48_000): void {
+    const rate = Math.max(8_000, sampleRate);
+    const maxSamples = Math.round(rate * 4);
+    this.programSampleRate = rate;
+    this.programReference = channels.slice(0, 2).map((channel) =>
+      channel.slice(0, Math.min(channel.length, maxSamples)),
+    );
+    this.applyEqCurve();
+  }
+
+  setProgramFromBuffer(buffer: AudioBuffer | null): void {
+    if (!buffer || buffer.numberOfChannels === 0) {
+      this.clearProgramReference();
+      return;
+    }
+    const channels: Float32Array[] = [];
+    for (let index = 0; index < Math.min(2, buffer.numberOfChannels); index++) {
+      channels.push(buffer.getChannelData(index));
+    }
+    this.setProgramReference(channels, buffer.sampleRate);
+  }
+
+  clearProgramReference(): void {
+    this.programReference = null;
+    this.applyEqCurve();
+  }
+
+  /** Loop an imported reference through the same chain. */
+  playReference(buffer: AudioBuffer, loop = true): boolean {
+    const context = this.ensureContext();
+    const input = this.input;
+    if (!context || !input) return false;
+    this.stopReference();
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = loop;
+    source.connect(input);
+    source.start();
+    this.referenceSource = source;
+    this.state = { ...this.state, referencing: true };
+    this.emit();
+    return true;
+  }
+
+  stopReference(): void {
+    if (this.referenceSource) {
+      try {
+        this.referenceSource.stop();
+        this.referenceSource.disconnect();
+      } catch {
+        /* already stopped */
+      }
+      this.referenceSource = null;
+      this.state = { ...this.state, referencing: false };
+      this.emit();
+    }
+  }
+
+  get hasProgramReference(): boolean {
+    return Boolean(this.programReference?.some((channel) => channel.length > 0));
   }
 
   /** Short audition pulse through the current chain. Silent without Web Audio. */
@@ -376,6 +464,8 @@ export class StudioAudioBus {
 
   dispose(): void {
     this.stopLoop();
+    this.stopReference();
+    this.programReference = null;
     for (const filter of this.eqFilters) {
       try {
         filter.disconnect();
@@ -389,11 +479,13 @@ export class StudioAudioBus {
     try {
       this.input?.disconnect();
       this.master?.disconnect();
+      this.headroom?.disconnect();
     } catch {
       /* already disconnected */
     }
     this.input = null;
     this.master = null;
+    this.headroom = null;
     this.context = null;
     this.listeners.clear();
   }

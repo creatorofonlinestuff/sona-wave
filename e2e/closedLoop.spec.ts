@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { studioSongFromUrlHash } from '../src/lib/songStudio';
+import { encodeWav } from '../src/lib/wav';
 import {
   collectErrors,
   expectNoAxeViolations,
@@ -106,6 +107,15 @@ test('co-pilot arrangement applies and undoes through the Song Studio hash', asy
   expect(jargonIn(await coach.innerText())).toEqual([]);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
+  const carveAction = coach.getByRole('button', { name: 'Carve space automatically' });
+  if (await carveAction.isEnabled()) {
+    await carveAction.click();
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeEnabled();
+  }
+
   await expectNoAxeViolations(page, '[aria-labelledby="groove-coach-heading"]');
   expect(errors).toEqual([]);
 });
@@ -148,6 +158,33 @@ test('music check balances speakers and compares before and after', async ({ pag
   const after = balance.getByRole('radio', { name: 'After' });
   await after.click();
   await expect(after).toBeChecked();
+
+  // Import a real reference WAV and switch back to the studio arrangement.
+  const reference = page.getByRole('region', { name: 'Test your own song or mix' });
+  const samples = new Float32Array(22_050);
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] = 0.35 * Math.sin((2 * Math.PI * 440 * i) / 44_100);
+  }
+  const wav = encodeWav([samples], 44_100);
+  await reference.getByLabel('Choose a song file').setInputFiles({
+    name: 'reference-take.wav',
+    mimeType: 'audio/wav',
+    buffer: Buffer.from(new Uint8Array(wav)),
+  });
+  await expect(reference.getByText('reference-take.wav')).toBeVisible();
+  await expect(
+    reference.getByRole('img', { name: /balance and masking arc/i }),
+  ).toBeVisible();
+  await reference.getByRole('button', { name: /back to studio arrangement/i }).click();
+
+  // Take the work out of the browser.
+  const wavDownload = page.waitForEvent('download', { timeout: 120_000 });
+  await page.getByRole('button', { name: 'Export audio file' }).click();
+  expect((await wavDownload).suggestedFilename()).toMatch(/\.wav$/);
+
+  const midiDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export MIDI draft' }).click();
+  expect((await midiDownload).suggestedFilename()).toMatch(/\.mid$/);
 
   expect(jargonIn(await balance.innerText())).toEqual([]);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

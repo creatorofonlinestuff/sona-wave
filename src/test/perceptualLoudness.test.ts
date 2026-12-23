@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyCurveToChannels,
   gainForLoudnessMatch,
   kWeightingCoefficients,
   loudnessMatchGainForCurve,
   measureLoudness,
   peakingCoefficients,
   processBiquad,
+  programLoudnessMatchGain,
+  softKneeLimiterCurve,
 } from '../lib/audio/perceptualLoudness';
 
 function sine(frequency: number, amplitude: number, seconds: number, sampleRate = 48_000) {
@@ -107,5 +110,47 @@ describe('perceptualLoudness (ITU-R BS.1770-4)', () => {
     expect(coefficients.b0).toBeCloseTo(1, 9);
     expect(coefficients.b1).toBeCloseTo(coefficients.a1, 9);
     expect(coefficients.b2).toBeCloseTo(coefficients.a2, 9);
+  });
+
+  it('matches the actual program material within a quarter of a loudness unit', () => {
+    const transient = new Float32Array(96_000);
+    for (let burst = 0; burst < 8; burst++) {
+      const start = burst * 12_000;
+      for (let i = 0; i < 6_000; i++) {
+        transient[start + i] =
+          0.5 * Math.exp(-i / 1200) * Math.sin((2 * Math.PI * 180 * i) / 48_000);
+      }
+    }
+    const programs = [
+      [concat(sine(220, 0.35, 2), sine(330, 0.2, 2))],
+      [transient],
+    ];
+    const curve = new Array<number>(24).fill(0).map((_, index) => (index < 8 ? 5 : index > 18 ? -4 : 1));
+
+    for (const program of programs) {
+      const gain = programLoudnessMatchGain(program, curve, 48_000);
+      const dry = measureLoudness(program, 48_000).integratedLufs;
+      const wet = measureLoudness(
+        applyCurveToChannels(program, curve, 48_000).map((channel) =>
+          channel.map((sample) => sample * gain),
+        ),
+        48_000,
+      ).integratedLufs;
+
+      expect(Math.abs(wet - dry)).toBeLessThanOrEqual(0.25);
+    }
+  });
+
+  it('builds a monotonic soft-knee guard that never passes the ceiling', () => {
+    const ceiling = Math.pow(10, -1 / 20);
+    const curve = softKneeLimiterCurve(-1);
+    let previous = -Infinity;
+    for (const value of curve) {
+      expect(Math.abs(value)).toBeLessThanOrEqual(ceiling + 1e-6);
+      expect(value).toBeGreaterThanOrEqual(previous);
+      previous = value;
+    }
+    expect(Math.abs(curve[Math.floor(curve.length / 2)])).toBeLessThan(0.01);
+    expect(curve[curve.length - 1]).toBeGreaterThan(0.85);
   });
 });

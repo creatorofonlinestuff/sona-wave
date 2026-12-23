@@ -55,6 +55,20 @@ function mockContext() {
       oscillators.push(node);
       return node;
     }),
+    createWaveShaper: vi.fn(() => ({
+      curve: null as Float32Array | null,
+      oversample: 'none',
+      connect: vi.fn((target: unknown) => target),
+      disconnect: vi.fn(),
+    })),
+    createBufferSource: vi.fn(() => ({
+      buffer: null as AudioBuffer | null,
+      loop: false,
+      connect: vi.fn((target: unknown) => target),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    })),
   };
   return { context: context as unknown as AudioContext, contextState: context, oscillators };
 }
@@ -139,6 +153,31 @@ describe('studioAudioBus', () => {
     bus.stopLoop();
     expect(bus.isLooping).toBe(false);
     expect(bus.getState().looping).toBe(false);
+    bus.dispose();
+  });
+
+  it('keeps a program reference for accurate matching and plays it back', () => {
+    const { context } = mockContext();
+    const bus = new StudioAudioBus(() => context);
+    const program = new Float32Array(48_000).map((_, index) => Math.sin(index / 20) * 0.3);
+
+    bus.setProgramReference([program], 48_000);
+    expect(bus.hasProgramReference).toBe(true);
+    expect(() => bus.setEqCurve([3, 0, -2])).not.toThrow();
+
+    const buffer = {
+      numberOfChannels: 1,
+      sampleRate: 48_000,
+      duration: 1,
+      getChannelData: () => program,
+    } as unknown as AudioBuffer;
+    expect(bus.playReference(buffer)).toBe(true);
+    expect(bus.getState().referencing).toBe(true);
+    bus.stopReference();
+    expect(bus.getState().referencing).toBe(false);
+
+    bus.setProgramFromBuffer(null);
+    expect(bus.hasProgramReference).toBe(false);
     bus.dispose();
   });
 });

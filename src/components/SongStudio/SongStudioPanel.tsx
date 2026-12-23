@@ -39,6 +39,7 @@ import { defaultBodyForAudience } from '../../lib/audio/deviceChain';
 import type { AcousticBodyPreset, GamakaType } from '../../lib/physics/gamakaResonatorField';
 import { solveMinimaxDeviceMastering } from '../../lib/physics/psychoacousticMastering';
 import { stemProfilesFromStudioSong, trajectoryForNotes } from '../../lib/studio/acousticTools';
+import { InvertibleCommandRingBuffer } from '../../lib/studio/commandRingBuffer';
 import { AudienceSwitcher } from '../studio/AudienceSwitcher';
 import { DevicePreview } from '../studio/DevicePreview';
 import { ReferenceLibrary } from '../studio/ReferenceLibrary';
@@ -192,9 +193,69 @@ export function SongStudioPanel({
       : [];
   }, [audible, glideStyle]);
 
+  const carveHistoryRef = useRef<InvertibleCommandRingBuffer<StudioSong> | null>(null);
+  const [carveHistory, setCarveHistory] = useState({ canUndo: false, canRedo: false });
+
+  const restoreSong = useCallback(
+    (next: StudioSong) => {
+      if (variant === 'suggested' && suggestion) {
+        setSuggestion({ ...suggestion, song: next });
+      } else {
+        setSong(next);
+      }
+    },
+    [suggestion, variant],
+  );
+
+  const commitSongChange = useCallback(
+    (label: string, mutator: (source: StudioSong) => StudioSong) => {
+      if (!audible) return;
+      const previous = audible;
+      const next = mutator(previous);
+      if (!carveHistoryRef.current || carveHistoryRef.current.state !== previous) {
+        carveHistoryRef.current = new InvertibleCommandRingBuffer<StudioSong>(previous, 32);
+      }
+      const history = carveHistoryRef.current;
+      history.execute({
+        id: `song_change_${Date.now()}`,
+        label,
+        timestampMs: Date.now(),
+        apply: () => next,
+        invert: () => previous,
+      });
+      restoreSong(next);
+      setCarveHistory({ canUndo: history.canUndo, canRedo: history.canRedo });
+    },
+    [audible, restoreSong],
+  );
+
+  const stepCarveHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const history = carveHistoryRef.current;
+      if (!history) return;
+      if (direction === 'undo') history.undo();
+      else history.redo();
+      restoreSong(history.state);
+      setCarveHistory({ canUndo: history.canUndo, canRedo: history.canRedo });
+    },
+    [restoreSong],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      event.preventDefault();
+      stepCarveHistory(event.shiftKey ? 'redo' : 'undo');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [stepCarveHistory]);
+
   const carveSpace = useCallback(() => {
     if (!acousticMastering) return;
-    const adjust = (source: StudioSong): StudioSong => ({
+    commitSongChange('Carved space for the lead voice', (source) => ({
       ...source,
       tracks: source.tracks.map((track) => {
         const eq = acousticMastering.stemEqAdjustmentsDb[track.id];
@@ -204,30 +265,14 @@ export function SongStudioPanel({
         const delta = Math.max(-6, Math.min(2, mean + lowMidCut * 0.35));
         return { ...track, gainDb: Math.max(-24, Math.min(6, track.gainDb + delta)) };
       }),
-    });
-    if (variant === 'suggested' && suggestion) {
-      setSuggestion({ ...suggestion, song: adjust(suggestion.song) });
-    } else {
-      setSong((previous) => (previous ? adjust(previous) : previous));
-    }
+    }));
     setSpaceCarved(true);
-  }, [acousticMastering, suggestion, variant]);
-
-  const mutateAudibleSong = useCallback(
-    (mutator: (source: StudioSong) => StudioSong) => {
-      if (variant === 'suggested' && suggestion) {
-        setSuggestion({ ...suggestion, song: mutator(suggestion.song) });
-      } else {
-        setSong((previous) => (previous ? mutator(previous) : previous));
-      }
-    },
-    [suggestion, variant],
-  );
+  }, [acousticMastering, commitSongChange]);
 
   const nudgePercussion = useCallback(
     (stepDelta: number) => {
       if (!stepDelta) return;
-      mutateAudibleSong((source) => ({
+      commitSongChange('Tightened the pocket', (source) => ({
         ...source,
         tracks: source.tracks.map((track) =>
           track.voice === 'percussion'
@@ -242,14 +287,14 @@ export function SongStudioPanel({
         ),
       }));
     },
-    [mutateAudibleSong],
+    [commitSongChange],
   );
 
   const applySupportGain = useCallback(
     (linearScale: number) => {
       const gainDb = 20 * Math.log10(Math.max(0.5, Math.min(1, linearScale)));
       if (gainDb >= -0.05) return;
-      mutateAudibleSong((source) => ({
+      commitSongChange('Made room around the lead', (source) => ({
         ...source,
         tracks: source.tracks.map((track) =>
           track.voice === 'bass' || track.voice === 'tanpura'
@@ -258,7 +303,7 @@ export function SongStudioPanel({
         ),
       }));
     },
-    [mutateAudibleSong],
+    [commitSongChange],
   );
   const prosody = useMemo(
     () =>
@@ -529,6 +574,35 @@ export function SongStudioPanel({
           onNudgePercussion={nudgePercussion}
           onApplySupportGain={applySupportGain}
         />
+      ) : null}
+
+      {song && audible && !previewRecord ? (
+        <div className="acoustic-clash">
+          <div className="acoustic-clash-head">
+            <strong>Recent changes</strong>
+            <span className="hint">
+              {carveHistory.canUndo ? 'Undo is ready' : 'Nothing to undo yet'}
+            </span>
+          </div>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => stepCarveHistory('undo')}
+              disabled={!carveHistory.canUndo}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => stepCarveHistory('redo')}
+              disabled={!carveHistory.canRedo}
+            >
+              Redo
+            </button>
+          </div>
+        </div>
       ) : null}
 
       {error ? (

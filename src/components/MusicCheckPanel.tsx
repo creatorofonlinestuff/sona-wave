@@ -29,6 +29,7 @@ import { Readout } from './ui';
 import { AudienceMode, audienceProfile, praharForHour } from '../lib/studio/audienceProfiles';
 import { AudienceSwitcher } from './studio/AudienceSwitcher';
 import { MultiDeviceBalancePanel, type ListeningVolumeMode } from './studio/MultiDeviceBalancePanel';
+import { ReferenceDeckPanel } from './studio/ReferenceDeckPanel';
 import { stemProfilesFromArrangement } from '../lib/studio/acousticTools';
 import {
   solveMinimaxDeviceMastering,
@@ -40,6 +41,15 @@ import {
   studioAudioBus,
   type LoopNote,
 } from '../lib/audio/studioAudioBus';
+import { balanceArc, decodeReferenceFile, type BalanceArc } from '../lib/audio/referenceDeck';
+import { renderArrangementPcm } from '../lib/audio/offline';
+import {
+  exportArrangementAudio,
+  exportArrangementMidi,
+  midiBlob,
+} from '../lib/audio/offlineExporter';
+import { InvertibleCommandRingBuffer } from '../lib/studio/commandRingBuffer';
+import { downloadBlob, slugify } from '../lib/download';
 
 /** Flatten the current arrangement into loopable studio voices. */
 function arrangementLoopNotes(arrangement: Arrangement): LoopNote[] {
@@ -92,6 +102,13 @@ import { corpusInsights, matchCorpus, songFeatures } from '../lib/corpus/openMus
 import type { StudioSong, StudioTrack } from '../lib/songStudio';
 
 type Tab = 'music' | 'studio';
+
+interface BalanceSnapshot {
+  device: PlaybackDeviceId;
+  listening: ListeningVolumeMode;
+  beforeAfter: 'before' | 'after';
+  applied: boolean;
+}
 
 const SEVERITY_META: Record<
   string,
@@ -174,6 +191,182 @@ export function MusicCheckPanel({
     [balanceCurve, listeningMode],
   );
 
+  const [reference, setReference] = useState<{
+    name: string;
+    durationSec: number;
+    buffer: AudioBuffer;
+    bands: number[];
+  } | null>(null);
+  const [referenceError, setReferenceError] = useState<string | null>(null);
+  const [auditionSource, setAuditionSource] = useState<'arrangement' | 'reference'>(
+    'arrangement',
+  );
+  const [exporting, setExporting] = useState<'audio' | 'midi' | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+
+  const historyRef = useRef<InvertibleCommandRingBuffer<BalanceSnapshot> | null>(null);
+  if (!historyRef.current) {
+    historyRef.current = new InvertibleCommandRingBuffer<BalanceSnapshot>(
+      {
+        device: 'studio',
+        listening: 'studio_reference',
+        beforeAfter: 'after',
+        applied: false,
+      },
+      32,
+    );
+  }
+  const [historyState, setHistoryState] = useState(() => historyRef.current!.snapshot());
+
+  const restoreBalance = useCallback(
+    (snapshot: BalanceSnapshot) => {
+      setActiveDevice(snapshot.device);
+      setListeningMode(snapshot.listening);
+      setBeforeAfter(snapshot.beforeAfter);
+      setBalancedApplied(snapshot.applied);
+      studioAudioBus.setDevice(snapshot.device);
+      studioAudioBus.setListeningPhon(snapshot.listening === 'quiet_night' ? 55 : 85);
+      studioAudioBus.setBeforeAfter(snapshot.beforeAfter);
+      if (snapshot.applied) {
+        studioAudioBus.setEqCurve(
+          listeningAdjustedCurve(
+            balanceCurve,
+            snapshot.listening === 'quiet_night' ? 55 : 85,
+          ),
+        );
+      }
+    },
+    [balanceCurve],
+  );
+
+  const commitBalance = useCallback(
+    (label: string, next: Partial<BalanceSnapshot>) => {
+      const history = historyRef.current;
+      if (!history) return;
+      const previous = history.state;
+      const nextState = { ...previous, ...next };
+      history.execute({
+        id: `balance_${Date.now()}`,
+        label,
+        timestampMs: Date.now(),
+        apply: () => nextState,
+        invert: () => previous,
+      });
+      restoreBalance(history.state);
+      setHistoryState(history.snapshot());
+    },
+    [restoreBalance],
+  );
+
+  const stepHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const history = historyRef.current;
+      if (!history) return;
+      if (direction === 'undo') history.undo();
+      else history.redo();
+      restoreBalance(history.state);
+      setHistoryState(history.snapshot());
+    },
+    [restoreBalance],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      event.preventDefault();
+      stepHistory(event.shiftKey ? 'redo' : 'undo');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [stepHistory]);
+
+  const targetBands = useMemo(() => {
+    const stems = stemProfilesFromArrangement(arrangement);
+    const average = new Array<number>(24).fill(0);
+    for (const stem of stems) {
+      for (let band = 0; band < average.length; band++) {
+        average[band] += Math.max(0, Math.min(60, (stem.bandDb[band] ?? -80) + 60));
+      }
+    }
+    const divisor = Math.max(1, stems.length * 60);
+    return average.map((value) => Number((value / divisor).toFixed(4)));
+  }, [arrangement]);
+
+  const referenceArc: BalanceArc | null = useMemo(
+    () => (reference ? balanceArc(reference.bands, targetBands) : null),
+    [reference, targetBands],
+  );
+
+  const handleReferenceFile = useCallback(async (file: File) => {
+    setReferenceError(null);
+    const context = studioAudioBus.audioContext;
+    if (!context) {
+      setReferenceError('File playback is not available in this browser.');
+      return;
+    }
+    try {
+      const decoded = await decodeReferenceFile(context, file);
+      setReference({
+        name: decoded.name,
+        durationSec: decoded.durationSec,
+        buffer: decoded.buffer,
+        bands: decoded.bands,
+      });
+      setAuditionSource('reference');
+      studioAudioBus.stopLoop();
+      setLooping(false);
+      studioAudioBus.setProgramFromBuffer(decoded.buffer);
+      studioAudioBus.playReference(decoded.buffer, true);
+    } catch (error) {
+      setReferenceError(
+        error instanceof Error ? error.message : 'That song could not be read.',
+      );
+    }
+  }, []);
+
+  const useArrangementSource = useCallback(() => {
+    setAuditionSource('arrangement');
+    studioAudioBus.stopReference();
+    studioAudioBus.clearProgramReference();
+  }, []);
+
+  const removeReference = useCallback(() => {
+    setReference(null);
+    setReferenceError(null);
+    setAuditionSource('arrangement');
+    studioAudioBus.stopReference();
+    studioAudioBus.clearProgramReference();
+  }, []);
+
+  const handleExport = useCallback(
+    async (kind: 'audio' | 'midi') => {
+      setExporting(kind);
+      setExportNote(null);
+      try {
+        const base = slugify(arrangement.title) || 'sonawave-take';
+        if (kind === 'midi') {
+          downloadBlob(midiBlob(exportArrangementMidi(arrangement)), `${base}.mid`);
+          setExportNote('MIDI draft saved.');
+        } else {
+          const blob = await exportArrangementAudio(arrangement, 2, {
+            eqCurveDb: audibleCurve,
+            deviceId: activeDevice,
+            listeningPhon: listeningMode === 'quiet_night' ? 55 : 85,
+          });
+          downloadBlob(blob, `${base}.wav`);
+          setExportNote('Audio file saved.');
+        }
+      } catch {
+        setExportNote('Export is not available in this browser.');
+      } finally {
+        setExporting(null);
+      }
+    },
+    [activeDevice, arrangement, audibleCurve, listeningMode],
+  );
+
   useEffect(() => {
     studioAudioBus.setDevice(activeDevice);
   }, [activeDevice]);
@@ -181,6 +374,7 @@ export function MusicCheckPanel({
   useEffect(
     () => () => {
       studioAudioBus.stopLoop();
+      studioAudioBus.stopReference();
     },
     [],
   );
@@ -477,16 +671,14 @@ export function MusicCheckPanel({
             result={deviceMastering}
             activeDevice={activeDevice}
             onSelectDevice={(device) => {
-              setActiveDevice(device);
-              studioAudioBus.setDevice(device);
+              commitBalance('Changed the speaker', { device });
               studioAudioBus.previewChord([60, 64, 67]);
             }}
             listeningMode={listeningMode}
-            onChangeListeningMode={setListeningMode}
+            onChangeListeningMode={(mode) => commitBalance('Changed the listening level', { listening: mode })}
             beforeAfter={beforeAfter}
             onChangeBeforeAfter={(mode) => {
-              setBeforeAfter(mode);
-              if (balancedApplied) studioAudioBus.setBeforeAfter(mode);
+              commitBalance('Compared before and after', { beforeAfter: mode });
               if (!looping) studioAudioBus.previewChord([60, 64, 67]);
             }}
             looping={looping}
@@ -494,26 +686,95 @@ export function MusicCheckPanel({
               if (looping) {
                 studioAudioBus.stopLoop();
                 setLooping(false);
-              } else {
-                setLooping(
-                  studioAudioBus.startLoop(
-                    arrangementLoopNotes(arrangement),
-                    arrangement.bpm,
-                    Math.max(16, arrangement.steps),
-                  ),
-                );
+                studioAudioBus.clearProgramReference();
+                return;
+              }
+              studioAudioBus.stopReference();
+              setAuditionSource('arrangement');
+              const started = studioAudioBus.startLoop(
+                arrangementLoopNotes(arrangement),
+                arrangement.bpm,
+                Math.max(16, arrangement.steps),
+              );
+              setLooping(started);
+              if (started) {
+                void renderArrangementPcm(arrangement, 'master', 1)
+                  .then((pcm) =>
+                    studioAudioBus.setProgramReference([pcm.left, pcm.right], pcm.sampleRate),
+                  )
+                  .catch(() => undefined);
               }
             }}
             isBalancedApplied={balancedApplied}
             onApplyMultiDeviceBalance={() => {
-              setBalancedApplied(true);
-              setBeforeAfter('after');
-              studioAudioBus.setEqCurve(audibleCurve);
-              studioAudioBus.setBeforeAfter('after');
+              commitBalance('Made it shine', { applied: true, beforeAfter: 'after' });
               studioAudioBus.previewChord([48, 55, 60, 64]);
               onChecked?.();
             }}
           />
+
+          <ReferenceDeckPanel
+            referenceName={reference?.name ?? null}
+            durationSec={reference?.durationSec ?? 0}
+            arc={referenceArc}
+            error={referenceError}
+            activeSource={auditionSource}
+            onFile={(file) => void handleReferenceFile(file)}
+            onUseArrangement={useArrangementSource}
+            onRemove={removeReference}
+          />
+
+          <div className="acoustic-clash">
+            <div className="acoustic-clash-head">
+              <strong>Take it with you</strong>
+              <span className="hint">{exportNote ?? 'Rendered on this device'}</span>
+            </div>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={() => void handleExport('audio')}
+                disabled={exporting !== null}
+              >
+                {exporting === 'audio' ? 'Rendering…' : 'Export audio file'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={() => void handleExport('midi')}
+                disabled={exporting !== null}
+              >
+                {exporting === 'midi' ? 'Writing…' : 'Export MIDI draft'}
+              </button>
+            </div>
+          </div>
+
+          <div className="acoustic-clash">
+            <div className="acoustic-clash-head">
+              <strong>Recent changes</strong>
+              <span className="hint">
+                {historyState.canUndo ? historyState.undoLabel : 'Nothing to undo yet'}
+              </span>
+            </div>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => stepHistory('undo')}
+                disabled={!historyState.canUndo}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => stepHistory('redo')}
+                disabled={!historyState.canRedo}
+              >
+                Redo
+              </button>
+            </div>
+          </div>
 
           <div className="diag-list">
             {issues.map((issue, index) => {

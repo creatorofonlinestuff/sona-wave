@@ -251,6 +251,71 @@ export function loudnessProbe(sampleRate = 48_000, durationSec = 0.5): Float32Ar
   return probe;
 }
 
+/** Render a 24-band shaping curve over program channels. */
+export function applyCurveToChannels(
+  channels: readonly Float32Array[],
+  curveDb: readonly number[],
+  sampleRate = 48_000,
+): Float32Array[] {
+  return channels.map((channel) => {
+    let shaped = channel;
+    curveDb.forEach((gainDb, index) => {
+      if (!Number.isFinite(gainDb) || Math.abs(gainDb) < 1e-4) return;
+      shaped = processBiquad(
+        shaped,
+        peakingCoefficients(
+          ERB_CENTER_FREQUENCIES_HZ[index] ?? 1000,
+          2.2,
+          Math.max(-9, Math.min(9, gainDb)),
+          sampleRate,
+        ),
+      );
+    });
+    return shaped;
+  });
+}
+
+/**
+ * Program-accurate makeup gain: measure the actual material dry and through
+ * the shaping curve, then return the gain that restores its loudness.
+ */
+export function programLoudnessMatchGain(
+  channels: readonly Float32Array[],
+  curveDb: readonly number[],
+  sampleRate = 48_000,
+): number {
+  if (channels.length === 0 || channels.every((channel) => channel.length === 0)) {
+    return loudnessMatchGainForCurve(curveDb, sampleRate);
+  }
+  const dry = measureLoudness(channels, sampleRate).integratedLufs;
+  const wet = measureLoudness(
+    applyCurveToChannels(channels, curveDb, sampleRate),
+    sampleRate,
+  ).integratedLufs;
+  return gainForLoudnessMatch(wet, dry);
+}
+
+/**
+ * Soft-knee peak guard. Below the knee it is transparent; above it the curve
+ * bends smoothly to the ceiling, which is never exceeded.
+ */
+export function softKneeLimiterCurve(ceilingDbfs = -1, samples = 2048): Float32Array {
+  const size = Math.max(16, Math.round(samples));
+  const ceiling = Math.pow(10, Math.min(0, ceilingDbfs) / 20);
+  const knee = ceiling * 0.7;
+  const curve = new Float32Array(size);
+  for (let i = 0; i < size; i++) {
+    const x = (i / (size - 1)) * 2 - 1;
+    const magnitude = Math.abs(x);
+    const shaped =
+      magnitude <= knee
+        ? magnitude
+        : knee + (ceiling - knee) * Math.tanh((magnitude - knee) / (ceiling - knee));
+    curve[i] = Math.sign(x) * Math.min(ceiling, shaped);
+  }
+  return curve;
+}
+
 /**
  * BS.1770-measured makeup gain for a 24-band shaping curve: the probe is
  * rendered through the same peaking cascade and the loudness difference
@@ -263,21 +328,7 @@ export function loudnessMatchGainForCurve(
   if (curveDb.length === 0) return 1;
   const probe = loudnessProbe(sampleRate);
   const before = measureLoudness([probe], sampleRate).integratedLufs;
-
-  let shaped = probe;
-  curveDb.forEach((gainDb, index) => {
-    if (!Number.isFinite(gainDb) || Math.abs(gainDb) < 1e-4) return;
-    shaped = processBiquad(
-      shaped,
-      peakingCoefficients(
-        ERB_CENTER_FREQUENCIES_HZ[index] ?? 1000,
-        2.2,
-        Math.max(-9, Math.min(9, gainDb)),
-        sampleRate,
-      ),
-    );
-  });
-
+  const shaped = applyCurveToChannels([probe], curveDb, sampleRate)[0];
   const after = measureLoudness([shaped], sampleRate).integratedLufs;
   return gainForLoudnessMatch(after, before);
 }
