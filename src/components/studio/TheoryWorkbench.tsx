@@ -373,7 +373,7 @@ export function TheoryWorkbench({
             <Readout label="Chord coverage" value={`${Math.round(compatibility.chordCoverage * 100)}%`} />
             <Readout label="Shared pcs" value={compatibility.sharedPcs.join(' ') || '–'} />
             <Readout label="Chord roughness" value={dissonance.toFixed(2)} />
-            <Readout label="Tenney HD" value={tenney.toFixed(2)} />
+            <Readout label="Color depth" value={tenney.toFixed(2)} />
           </div>
           <p className="section-label">Closest matches for the current chord</p>
           <ul className="theory-rank-list">

@@ -41,6 +41,40 @@ const BANNED = [
   'centroid',
   'circuit breaker',
   'schema clamping',
+  'Kuramoto',
+  'Lempel-Ziv',
+  'minimax',
+  'STFT',
+  'monzo',
+  'Tenney',
+  'Plomp-Levelt',
+  'Bjorklund',
+  'Karplus-Strong',
+  'entropy',
+  'parameter',
+] as const;
+
+/**
+ * Stricter vocabulary enforced on the newest studio surfaces: engineering
+ * units and data words are banned there even though older panels still show
+ * conventional level units.
+ */
+const STRICT_BANNED = [
+  ...BANNED,
+  'dB',
+  'Hz',
+  'LUFS',
+  'RMS',
+  'JSON',
+  'API',
+  'Web Audio',
+  'vector',
+  'tensor',
+  'payload',
+  'schema',
+  'heuristic',
+  'deterministic',
+  'MIDI',
 ] as const;
 
 const RAW_SOURCES = {
@@ -64,12 +98,32 @@ const RAW_SOURCES = {
   ) as Record<string, string>),
 };
 
+const STRICT_SOURCES = {
+  ...(import.meta.glob(
+    '../src/components/studio/{AcousticBodyPanel,MultiDeviceBalancePanel,GrooveCoachPanel,CoPilotPanel}.tsx',
+    { query: '?raw', import: 'default', eager: true },
+  ) as Record<string, string>),
+  ...(import.meta.glob(
+    ['../src/lib/copilot/arrangementPatchParser.ts',
+     '../src/lib/musicMath/dynamicalSystems.ts',
+     '../src/lib/studio/acousticTools.ts'],
+    { query: '?raw', import: 'default', eager: true },
+  ) as Record<string, string>),
+};
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function bannedTermIn(text: string): string | null {
   for (const term of BANNED) {
+    if (new RegExp(`\\b${escapeRegExp(term)}\\b`, 'i').test(text)) return term;
+  }
+  return null;
+}
+
+function strictBannedTermIn(text: string): string | null {
+  for (const term of STRICT_BANNED) {
     if (new RegExp(`\\b${escapeRegExp(term)}\\b`, 'i').test(text)) return term;
   }
   return null;
@@ -157,6 +211,17 @@ describe('musician UI jargon guard', () => {
     const offenders = runtimeStrings
       .map((text) => ({ text, term: bannedTermIn(text) }))
       .filter((entry) => entry.term !== null);
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps strict engineering and DSP vocabulary out of the newest studio surfaces', () => {
+    const offenders: string[] = [];
+    for (const [path, source] of Object.entries(STRICT_SOURCES)) {
+      for (const text of extractUserFacing(source)) {
+        const term = strictBannedTermIn(text);
+        if (term) offenders.push(`${path}: "${term}" inside ${text.slice(0, 90)}`);
+      }
+    }
     expect(offenders).toEqual([]);
   });
 

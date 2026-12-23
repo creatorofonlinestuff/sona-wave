@@ -25,6 +25,10 @@ import {
   type RagaGraph,
 } from './musicMath/ragaHarmonyGraph';
 import { TALAS, talaWithEuclidean } from './musicMath/rhythmLattice';
+import {
+  parseCopilotResponse,
+  type ValidatedArrangementPatch,
+} from './copilot/arrangementPatchParser';
 
 export type CoPilotKind = 'graha-bhedam' | 'reharmonize' | 'tala-variation' | 'patch' | 'drone';
 
@@ -134,6 +138,8 @@ export interface CoPilotResponse {
   model?: string | null;
   latencyMs?: number;
   error?: string;
+  /** Bounded, jargon-scrubbed arrangement idea from the local fallback. */
+  arrangementPatch?: ValidatedArrangementPatch;
 }
 
 const KINDS: CoPilotKind[] = ['graha-bhedam', 'reharmonize', 'tala-variation', 'patch', 'drone'];
@@ -681,6 +687,7 @@ export async function requestCoPilotSuggestions({
     const suggestions = parseCoPilotResponse(json, context);
     if (suggestions.length === 0) throw new Error('Co-pilot returned no playable suggestions');
     const envelope = isRecord(json) ? json : {};
+    const arrangementPatch = parseCopilotResponse(json).arrangementPatch ?? undefined;
     const providerId =
       typeof envelope.provider === 'string' &&
       (COPILOT_PROVIDERS as string[]).includes(envelope.provider)
@@ -698,10 +705,11 @@ export async function requestCoPilotSuggestions({
         provider: providerId,
         model,
         latencyMs,
+        arrangementPatch,
         error: typeof envelope.error === 'string' ? envelope.error : 'Provider cascade fell back to local math',
       };
     }
-    return { suggestions, source: 'remote', provider: providerId, model, latencyMs };
+    return { suggestions, source: 'remote', provider: providerId, model, latencyMs, arrangementPatch };
   } catch (error) {
     return {
       ...fallback(),

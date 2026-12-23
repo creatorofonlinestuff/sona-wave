@@ -97,7 +97,7 @@ export function GuitarPanel({
             Guitar &amp; Fretboard
           </h2>
           <p className="card-sub">
-            Karplus-Strong waveguide strings with pick-position comb filtering and 24 frets.
+            Plucked string feel with pick-position warmth and 24 frets.
           </p>
         </div>
         <div className="head-actions">

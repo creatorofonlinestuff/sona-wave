@@ -34,6 +34,11 @@ import {
   solveMinimaxDeviceMastering,
   type PlaybackDeviceId,
 } from '../lib/physics/psychoacousticMastering';
+import {
+  aggregateStemEq,
+  listeningAdjustedCurve,
+  studioAudioBus,
+} from '../lib/audio/studioAudioBus';
 import { corpusInsights, matchCorpus, songFeatures } from '../lib/corpus/openMusicCorpus';
 import type { StudioSong, StudioTrack } from '../lib/songStudio';
 
@@ -101,10 +106,34 @@ export function MusicCheckPanel({
   const [activeDevice, setActiveDevice] = useState<PlaybackDeviceId>('studio');
   const [listeningMode, setListeningMode] = useState<ListeningVolumeMode>('studio_reference');
   const [balancedApplied, setBalancedApplied] = useState(false);
+  const [beforeAfter, setBeforeAfter] = useState<'before' | 'after'>('after');
   const deviceMastering = useMemo(
     () => solveMinimaxDeviceMastering(stemProfilesFromArrangement(arrangement), 16),
     [arrangement],
   );
+  const balanceCurve = useMemo(
+    () => aggregateStemEq(deviceMastering.stemEqAdjustmentsDb),
+    [deviceMastering],
+  );
+  const audibleCurve = useMemo(
+    () =>
+      listeningAdjustedCurve(
+        balanceCurve,
+        listeningMode === 'quiet_night' ? 55 : 85,
+      ),
+    [balanceCurve, listeningMode],
+  );
+
+  useEffect(() => {
+    studioAudioBus.setDevice(activeDevice);
+  }, [activeDevice]);
+
+  useEffect(() => {
+    if (!balancedApplied) return;
+    studioAudioBus.setListeningPhon(listeningMode === 'quiet_night' ? 55 : 85);
+    studioAudioBus.setEqCurve(audibleCurve);
+    studioAudioBus.setBeforeAfter(beforeAfter);
+  }, [audibleCurve, balancedApplied, beforeAfter, listeningMode]);
   const lufsHistory = useRef<number[]>([]);
 
   useEffect(() => {
@@ -390,12 +419,26 @@ export function MusicCheckPanel({
           <MultiDeviceBalancePanel
             result={deviceMastering}
             activeDevice={activeDevice}
-            onSelectDevice={setActiveDevice}
+            onSelectDevice={(device) => {
+              setActiveDevice(device);
+              studioAudioBus.setDevice(device);
+              studioAudioBus.previewChord([60, 64, 67]);
+            }}
             listeningMode={listeningMode}
             onChangeListeningMode={setListeningMode}
+            beforeAfter={beforeAfter}
+            onChangeBeforeAfter={(mode) => {
+              setBeforeAfter(mode);
+              if (balancedApplied) studioAudioBus.setBeforeAfter(mode);
+              studioAudioBus.previewChord([60, 64, 67]);
+            }}
             isBalancedApplied={balancedApplied}
             onApplyMultiDeviceBalance={() => {
               setBalancedApplied(true);
+              setBeforeAfter('after');
+              studioAudioBus.setEqCurve(audibleCurve);
+              studioAudioBus.setBeforeAfter('after');
+              studioAudioBus.previewChord([48, 55, 60, 64]);
               onChecked?.();
             }}
           />

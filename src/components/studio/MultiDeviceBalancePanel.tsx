@@ -1,5 +1,4 @@
 import {
-  computeIso226LoudnessDelta,
   type MinimaxMasteringResult,
   type PlaybackDeviceId,
 } from '../../lib/physics/psychoacousticMastering';
@@ -25,6 +24,8 @@ export interface MultiDeviceBalancePanelProps {
   onSelectDevice: (device: PlaybackDeviceId) => void;
   listeningMode: ListeningVolumeMode;
   onChangeListeningMode: (mode: ListeningVolumeMode) => void;
+  beforeAfter: 'before' | 'after';
+  onChangeBeforeAfter: (mode: 'before' | 'after') => void;
   isBalancedApplied: boolean;
   onApplyMultiDeviceBalance: () => void;
 }
@@ -35,13 +36,12 @@ export function MultiDeviceBalancePanel({
   onSelectDevice,
   listeningMode,
   onChangeListeningMode,
+  beforeAfter,
+  onChangeBeforeAfter,
   isBalancedApplied,
   onApplyMultiDeviceBalance,
 }: MultiDeviceBalancePanelProps) {
   const summary = formatDeviceConsistencySummary(result);
-  const contour = computeIso226LoudnessDelta(listeningMode === 'quiet_night' ? 55 : 85);
-  const lowLift = Math.max(...contour.slice(0, 6));
-  const topEase = Math.min(...contour.slice(-6));
 
   return (
     <section className="card acoustic-panel" aria-labelledby="music-check-balance-heading">
@@ -86,9 +86,36 @@ export function MultiDeviceBalancePanel({
         </div>
         <p className="hint">
           {listeningMode === 'quiet_night'
-            ? `Late-night contour: +${lowLift.toFixed(1)} dB low lift · ${topEase.toFixed(1)} dB top ease`
-            : 'Studio reference: flat contour at every band'}
+            ? 'Late-night contour leans into the low end and softens the top.'
+            : 'Studio reference keeps every register even.'}
         </p>
+      </fieldset>
+
+      <fieldset className="acoustic-group">
+        <legend>Compare the balance</legend>
+        <div className="acoustic-option-grid acoustic-option-grid--two">
+          <label className={`acoustic-option${beforeAfter === 'before' ? ' is-active' : ''}`}>
+            <input
+              type="radio"
+              name="before-after"
+              value="before"
+              checked={beforeAfter === 'before'}
+              onChange={() => onChangeBeforeAfter('before')}
+            />
+            <span>Before</span>
+          </label>
+          <label className={`acoustic-option${beforeAfter === 'after' ? ' is-active' : ''}`}>
+            <input
+              type="radio"
+              name="before-after"
+              value="after"
+              checked={beforeAfter === 'after'}
+              onChange={() => onChangeBeforeAfter('after')}
+            />
+            <span>After</span>
+          </label>
+        </div>
+        <p className="hint">Both sides play at matched loudness, so you hear tone rather than volume.</p>
       </fieldset>
 
       <fieldset className="acoustic-group">

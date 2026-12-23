@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AudioLines, KeyRound, Music, Play, RefreshCw, Sparkles, Wand2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AudioLines, KeyRound, Music, Play, RefreshCw, Sparkles, Undo2, Wand2 } from 'lucide-react';
 import {
   COPILOT_PROVIDER_LABELS,
   CoPilotContext,
@@ -30,6 +30,15 @@ import {
 } from '../../lib/studio/audienceProfiles';
 import { AudienceSwitcher } from './AudienceSwitcher';
 import { Badge } from '../kit';
+import {
+  InvertibleCommandRingBuffer,
+  type CommandHistorySnapshot,
+} from '../../lib/studio/commandRingBuffer';
+import {
+  buildSongPatchMorphism,
+  type ValidatedArrangementPatch,
+} from '../../lib/copilot/arrangementPatchParser';
+import { StudioSong, studioHash, studioSongFromUrlHash } from '../../lib/songStudio';
 
 const PROMPT_CHIPS = ['Graha bhedam', 'Reharmonize', 'Bhairav dawn', 'Veera rasa', 'Jhaptal'];
 
@@ -104,6 +113,14 @@ export function CoPilotPanel({
   const [byokKey, setByokKey] = useState('');
   const [byokSaved, setByokSaved] = useState<ByokCredential | null>(null);
   const [byokStatus, setByokStatus] = useState<string | null>(null);
+  const [arrangementPatch, setArrangementPatch] =
+    useState<ValidatedArrangementPatch | null>(null);
+  const [arrangementStatus, setArrangementStatus] = useState<string | null>(null);
+  const [historyState, setHistoryState] = useState<
+    Pick<CommandHistorySnapshot<StudioSong>, 'canUndo' | 'canRedo'>
+  >({ canUndo: false, canRedo: false });
+  const historyRef = useRef<InvertibleCommandRingBuffer<StudioSong> | null>(null);
+  const lastHashRef = useRef('');
   const anchors = useMemo(() => ragaAnchorPcs(scaleId), [scaleId]);
   const showAnchors = audience === 'indian_classical';
   const prahar = praharForHour(localHour ?? new Date().getHours());
@@ -148,6 +165,8 @@ export function CoPilotPanel({
     setModel(response.model ?? null);
     setLatencyMs(response.latencyMs);
     setError(response.error ?? null);
+    setArrangementPatch(response.arrangementPatch ?? null);
+    setArrangementStatus(null);
     setLoading(false);
   }, [prompt, context, byokSaved]);
 
@@ -168,6 +187,50 @@ export function CoPilotPanel({
     onApplyNotes(toTrackNotes(bundle.notes));
   }, [prompt, context, onApplyPalette, onApplyPatch, onApplyDrone, onApplyTala, onApplyNotes]);
 
+  const syncHistory = useCallback((history: InvertibleCommandRingBuffer<StudioSong>) => {
+    setHistoryState({ canUndo: history.canUndo, canRedo: history.canRedo });
+  }, []);
+
+  const writeHistoryHash = useCallback((history: InvertibleCommandRingBuffer<StudioSong>) => {
+    const nextHash = `#${studioHash(window.location.hash, history.state)}`;
+    window.location.hash = nextHash;
+    lastHashRef.current = nextHash;
+  }, []);
+
+  const applyArrangement = useCallback(() => {
+    if (!arrangementPatch || typeof window === 'undefined') return;
+    const current = studioSongFromUrlHash(window.location.hash);
+    if (!current) {
+      setArrangementStatus('Write a song in Song Studio first, then apply this idea.');
+      return;
+    }
+    if (!historyRef.current || lastHashRef.current !== window.location.hash) {
+      historyRef.current = new InvertibleCommandRingBuffer(current, 32);
+    }
+    const history = historyRef.current;
+    history.execute(buildSongPatchMorphism({ song: history.state, patch: arrangementPatch }));
+    writeHistoryHash(history);
+    syncHistory(history);
+    setArrangementStatus('Arrangement applied to Song Studio.');
+  }, [arrangementPatch, syncHistory, writeHistoryHash]);
+
+  const stepArrangement = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const history = historyRef.current;
+      if (!history || typeof window === 'undefined') return;
+      const snapshot = direction === 'undo' ? history.undo() : history.redo();
+      if (!snapshot.canRedo && !snapshot.canUndo && snapshot.current === history.state) {
+        return;
+      }
+      writeHistoryHash(history);
+      syncHistory(history);
+      setArrangementStatus(
+        direction === 'undo' ? 'Undone - the earlier arrangement is back.' : 'Redone - the idea is back.',
+      );
+    },
+    [syncHistory, writeHistoryHash],
+  );
+
   return (
     <section className={`card copilot-card ${className ?? ''}`} aria-labelledby="copilot-title">
       <div className="card-head">
@@ -178,7 +241,7 @@ export function CoPilotPanel({
           </h2>
           <p className="card-sub">
             Every suggestion is playable notes, chords or tala - never text-only filler - with a
-            Tenney / roughness / pivot rationale.
+            color, blend and shared-note rationale.
           </p>
         </div>
         <div className="head-actions" aria-live="polite">
@@ -224,6 +287,45 @@ export function CoPilotPanel({
         {error ? <span className="hint">Provider unavailable · {error}</span> : null}
       </div>
 
+      {arrangementPatch ? (
+        <div className="copilot-arrangement" role="group" aria-label="Arrangement idea">
+          <div className="copilot-arrangement-head">
+            <Badge variant="accent">Arrangement</Badge>
+            <strong>{arrangementPatch.headline}</strong>
+          </div>
+          <p className="copilot-detail">{arrangementPatch.actionSummary}</p>
+          {arrangementPatch.libraryNote ? (
+            <p className="hint">{arrangementPatch.libraryNote}</p>
+          ) : null}
+          <div className="copilot-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={applyArrangement}>
+              <Music size={11} /> Apply arrangement
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => stepArrangement('undo')}
+              disabled={!historyState.canUndo}
+            >
+              <Undo2 size={11} /> Undo change
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => stepArrangement('redo')}
+              disabled={!historyState.canRedo}
+            >
+              Redo change
+            </button>
+          </div>
+          {arrangementStatus ? (
+            <p className="hint" role="status">
+              {arrangementStatus}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       <AudienceSwitcher
         mode={audience}
         onChange={onAudienceChange}
@@ -250,7 +352,7 @@ export function CoPilotPanel({
             <select
               value={byokProvider}
               onChange={(event) => setByokProvider(event.target.value as CoPilotRemoteProvider)}
-              aria-label="BYOK provider"
+              aria-label="Key provider"
             >
               {BYOK_PROVIDERS.map((provider) => (
                 <option key={provider} value={provider}>
@@ -260,7 +362,7 @@ export function CoPilotPanel({
             </select>
           </label>
           <label className="field">
-            <span className="field-label">API key</span>
+            <span className="field-label">Provider key</span>
             <input
               type="password"
               className="text-input"
@@ -268,7 +370,7 @@ export function CoPilotPanel({
               autoComplete="off"
               spellCheck={false}
               placeholder="Paste a provider key"
-              aria-label="AI provider API key"
+              aria-label="Provider key"
               onChange={(event) => setByokKey(event.target.value)}
             />
           </label>
@@ -300,12 +402,12 @@ export function CoPilotPanel({
             <p className="copilot-detail">{suggestion.detail}</p>
 
             <div className="copilot-metrics mono">
-              <span>Tenney {suggestion.metrics.tenneyDistance.toFixed(2)}</span>
+              <span>Color {suggestion.metrics.tenneyDistance.toFixed(2)}</span>
               <span>
-                Δrough {suggestion.metrics.roughnessDelta >= 0 ? '+' : ''}
+                Blend {suggestion.metrics.roughnessDelta >= 0 ? '+' : ''}
                 {suggestion.metrics.roughnessDelta.toFixed(3)}
               </span>
-              <span>pivots {suggestion.metrics.sharedPivots.join(' ') || '–'}</span>
+              <span>Shared notes {suggestion.metrics.sharedPivots.join(' ') || '–'}</span>
               <span>fit {Math.round(suggestion.metrics.compatibility * 100)}%</span>
             </div>
 
@@ -321,7 +423,7 @@ export function CoPilotPanel({
                 return (
                   <span
                     className={`copilot-note${role ? ` is-${role}` : ''}`}
-                    key={`${note.step}-${note.midi}-${index}`}
+                    key={index}
                   >
                     <b>{swaraForPc(note.midi - rootMidi)}</b>
                     {role ? <em>{role === 'vadi' ? 'Va' : 'Saṃ'}</em> : null}

@@ -34,6 +34,7 @@ import { getTala, scoreProsody } from '../../lib/physics/prosodySync';
 import { renderStudioWav, studioExportName, studioSongToMidi } from '../../lib/songStudioExport';
 import { AudienceMode, audienceFeedback } from '../../lib/studio/audienceProfiles';
 import { AcousticBodyPanel } from '../studio/AcousticBodyPanel';
+import { GrooveCoachPanel } from '../studio/GrooveCoachPanel';
 import { defaultBodyForAudience } from '../../lib/audio/deviceChain';
 import type { AcousticBodyPreset, GamakaType } from '../../lib/physics/gamakaResonatorField';
 import { solveMinimaxDeviceMastering } from '../../lib/physics/psychoacousticMastering';
@@ -211,6 +212,54 @@ export function SongStudioPanel({
     }
     setSpaceCarved(true);
   }, [acousticMastering, suggestion, variant]);
+
+  const mutateAudibleSong = useCallback(
+    (mutator: (source: StudioSong) => StudioSong) => {
+      if (variant === 'suggested' && suggestion) {
+        setSuggestion({ ...suggestion, song: mutator(suggestion.song) });
+      } else {
+        setSong((previous) => (previous ? mutator(previous) : previous));
+      }
+    },
+    [suggestion, variant],
+  );
+
+  const nudgePercussion = useCallback(
+    (stepDelta: number) => {
+      if (!stepDelta) return;
+      mutateAudibleSong((source) => ({
+        ...source,
+        tracks: source.tracks.map((track) =>
+          track.voice === 'percussion'
+            ? {
+                ...track,
+                notes: track.notes.map((note) => ({
+                  ...note,
+                  step: Math.max(0, note.step + stepDelta),
+                })),
+              }
+            : track,
+        ),
+      }));
+    },
+    [mutateAudibleSong],
+  );
+
+  const applySupportGain = useCallback(
+    (linearScale: number) => {
+      const gainDb = 20 * Math.log10(Math.max(0.5, Math.min(1, linearScale)));
+      if (gainDb >= -0.05) return;
+      mutateAudibleSong((source) => ({
+        ...source,
+        tracks: source.tracks.map((track) =>
+          track.voice === 'bass' || track.voice === 'tanpura'
+            ? { ...track, gainDb: Math.max(-24, track.gainDb + gainDb) }
+            : track,
+        ),
+      }));
+    },
+    [mutateAudibleSong],
+  );
   const prosody = useMemo(
     () =>
       scoreProsody(audible?.lyrics[0]?.text ?? '', {
@@ -470,6 +519,15 @@ export function SongStudioPanel({
           collisions={acousticMastering?.topCollisions ?? []}
           isSpaceCarved={spaceCarved}
           onCarveSpace={carveSpace}
+        />
+      ) : null}
+
+      {song && audible && !previewRecord ? (
+        <GrooveCoachPanel
+          song={audible}
+          talaId={talaId}
+          onNudgePercussion={nudgePercussion}
+          onApplySupportGain={applySupportGain}
         />
       ) : null}
 

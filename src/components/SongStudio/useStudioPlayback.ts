@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioSong, StudioVoice, midiToHz } from '../../lib/songStudio';
 import { DeviceId } from '../../lib/physics/devicePerception';
-import { createDeviceChain, type DeviceChain } from '../../lib/audio/deviceChain';
+import { studioAudioBus } from '../../lib/audio/studioAudioBus';
 import type { AcousticBodyPreset } from '../../lib/physics/gamakaResonatorField';
 
 const STEPS_PER_BAR = 4;
@@ -102,13 +102,8 @@ export function useStudioPlayback(
   songRef.current = song;
   const deviceId = options.deviceId ?? 'studio';
   const bodyPreset = options.bodyPreset ?? 'grand_piano';
-  const deviceRef = useRef<DeviceId>(deviceId);
-  deviceRef.current = deviceId;
-  const bodyRef = useRef<AcousticBodyPreset>(bodyPreset);
-  bodyRef.current = bodyPreset;
   const contextRef = useRef<AudioContext | null>(null);
   const masterRef = useRef<GainNode | null>(null);
-  const chainRef = useRef<DeviceChain | null>(null);
   const frameRef = useRef<number | null>(null);
   const playingRef = useRef(false);
   const startTimeRef = useRef(0);
@@ -191,27 +186,18 @@ export function useStudioPlayback(
       return;
     }
     if (!supported) return;
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
-    let context: AudioContext;
-    try {
-      context = contextRef.current ?? new Ctor();
-    } catch {
-      return;
-    }
+    const context = studioAudioBus.ensureContext();
+    if (!context) return;
     contextRef.current = context;
     const resumed = context.resume?.();
     if (resumed) resumed.catch(() => undefined);
     if (!masterRef.current) {
       const master = context.createGain();
       master.gain.value = 0.7;
-      const chain = createDeviceChain(context, deviceRef.current, bodyRef.current);
-      master.connect(chain.input);
-      chain.output.connect(context.destination);
+      const destination = studioAudioBus.inputNode;
+      if (!destination) return;
+      master.connect(destination);
       masterRef.current = master;
-      chainRef.current = chain;
     }
     const master = masterRef.current;
     master.gain.setValueAtTime(0.7, context.currentTime);
@@ -224,23 +210,24 @@ export function useStudioPlayback(
   }, [stop, supported, tick]);
 
   useEffect(() => {
-    chainRef.current?.setDevice(deviceId);
-  }, [deviceId]);
+    if (supported) studioAudioBus.setDevice(deviceId);
+  }, [deviceId, supported]);
 
   useEffect(() => {
-    chainRef.current?.setBody(bodyPreset);
-  }, [bodyPreset]);
+    if (supported) studioAudioBus.setBody(bodyPreset);
+  }, [bodyPreset, supported]);
 
   useEffect(
     () => () => {
       playingRef.current = false;
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-      chainRef.current?.dispose();
-      chainRef.current = null;
-      const closing = contextRef.current?.close?.();
-      if (closing) closing.catch(() => undefined);
-      contextRef.current = null;
+      try {
+        masterRef.current?.disconnect();
+      } catch {
+        /* already disconnected */
+      }
       masterRef.current = null;
+      contextRef.current = null;
     },
     [],
   );

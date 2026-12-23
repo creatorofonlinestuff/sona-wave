@@ -133,6 +133,8 @@ describe('acoustic studio panels', () => {
         onSelectDevice={onSelectDevice}
         listeningMode="studio_reference"
         onChangeListeningMode={onChangeListeningMode}
+        beforeAfter="after"
+        onChangeBeforeAfter={vi.fn()}
         isBalancedApplied={false}
         onApplyMultiDeviceBalance={onApply}
       />,
