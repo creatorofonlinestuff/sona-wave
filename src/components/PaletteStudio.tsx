@@ -151,11 +151,11 @@ export function PaletteStudio({
 
           <p className="section-label">Audio-feature palette</p>
           <p className="hint">
-            centroid → hue θ · RMS → chroma C · consonance → lightness spread L
+            tone centre → hue θ · RMS → chroma C · consonance → lightness spread L
           </p>
           <div className="control-grid">
             <Slider
-              label="Spectral centroid"
+              label="Tone centre"
               value={features.spectralCentroid}
               min={80}
               max={8000}

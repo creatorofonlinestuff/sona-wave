@@ -33,7 +33,9 @@ test('plays piano and guitar notes, then runs Music Check diagnostics', async ({
   await page.goto('/');
   await page.getByRole('radio', { name: 'Instruments' }).click();
 
-  const key = page.getByRole('button', { name: 'Play C4', exact: true });
+  const key = page
+    .getByRole('group', { name: 'Two octave playable keyboard' })
+    .getByRole('button', { name: /^Play C4/ });
   await key.scrollIntoViewIfNeeded();
   const box = await key.boundingBox();
   expect(box).toBeTruthy();

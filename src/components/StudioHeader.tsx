@@ -270,9 +270,9 @@ export function StudioHeader({
               type="button"
               className="cmd-trigger"
               onClick={onOpenPalette}
-              aria-label="Open command palette"
             >
               <Command size={13} />
+              <span className="sr-only">Open command palette</span>
               <kbd>Ctrl K</kbd>
             </button>
           </Tooltip>

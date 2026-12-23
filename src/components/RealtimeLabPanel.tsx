@@ -836,7 +836,7 @@ export function RealtimeLabPanel({ className }: { className?: string }) {
                   <CardHeader>
                     <CardTitle>{label[0].toUpperCase() + label.slice(1)}</CardTitle>
                     <CardDescription>
-                      {profile ? `${Math.round(profile.centroidHz)} Hz centroid · flux ${profile.flux.toFixed(2)}` : 'unassigned component'}
+                      {profile ? `${Math.round(profile.centroidHz)} Hz brightness · flux ${profile.flux.toFixed(2)}` : 'unassigned component'}
                     </CardDescription>
                   </CardHeader>
                   <CardContent>

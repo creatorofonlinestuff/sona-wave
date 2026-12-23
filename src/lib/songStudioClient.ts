@@ -24,6 +24,7 @@ import {
   deterministicSong,
 } from './songStudio';
 import { TALAS, getTala, scoreProsody } from './physics/prosodySync';
+import { AudienceMode, adaptSongForAudience } from './studio/audienceProfiles';
 
 export const SONG_CRAFT_CORPUS = corpusRaw as unknown as SongCraftCorpus;
 
@@ -79,15 +80,18 @@ export function craftStudioSong({
   context = {},
   profile,
   talaId = 'teentaal',
+  audience,
 }: {
   prompt: string;
   context?: StudioContext;
   profile?: SongCraftProfile;
   talaId?: string;
+  audience?: AudienceMode;
 }): StudioSong {
   const chosen = profile ?? matchCraftProfile(prompt, SONG_CRAFT_CORPUS);
-  const song = deterministicSong({ prompt, context, profile: chosen });
-  return polishStudioSong(song, prompt || chosen.name, talaId);
+  const base = deterministicSong({ prompt, context, profile: chosen });
+  const shaped = audience ? adaptSongForAudience(base, audience, talaId) : base;
+  return polishStudioSong(shaped, prompt || chosen.name, talaId);
 }
 
 /**
@@ -134,6 +138,8 @@ export interface StudioGenerationInput {
   talaId?: string;
   byok?: { provider: string; key: string } | null;
   endpoint?: string;
+  audience?: AudienceMode;
+  localHour?: number;
 }
 
 export interface StudioGenerationResult {
@@ -162,7 +168,11 @@ export async function generateStudioSong(input: StudioGenerationInput): Promise<
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: input.prompt,
-          context: input.context ?? {},
+          context: {
+            ...input.context,
+            ...(input.audience ? { audience: input.audience } : {}),
+            ...(input.localHour !== undefined ? { localHour: input.localHour } : {}),
+          },
           talaId: input.talaId ?? 'teentaal',
           ...(input.byok ? { byok: input.byok } : {}),
         }),
@@ -187,6 +197,7 @@ export async function generateStudioSong(input: StudioGenerationInput): Promise<
     prompt: input.prompt,
     context: input.context,
     talaId: input.talaId,
+    audience: input.audience,
   });
   return {
     song,

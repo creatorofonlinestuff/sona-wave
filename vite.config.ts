@@ -38,6 +38,6 @@ export default defineConfig({
     // Two workers keeps the suite deterministic instead of racing every core.
     maxWorkers: 2,
     setupFiles: './src/test/setup.ts',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
   },
 });

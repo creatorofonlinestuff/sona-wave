@@ -9,6 +9,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioSong, StudioVoice, midiToHz } from '../../lib/songStudio';
+import { DeviceId } from '../../lib/physics/devicePerception';
+import { createDeviceChain, type DeviceChain } from '../../lib/audio/deviceChain';
 
 const STEPS_PER_BAR = 4;
 
@@ -91,11 +93,18 @@ export interface StudioPlayback {
   stop: () => void;
 }
 
-export function useStudioPlayback(song: StudioSong | null): StudioPlayback {
+export function useStudioPlayback(
+  song: StudioSong | null,
+  options: { deviceId?: DeviceId } = {},
+): StudioPlayback {
   const songRef = useRef<StudioSong | null>(song);
   songRef.current = song;
+  const deviceId = options.deviceId ?? 'studio';
+  const deviceRef = useRef<DeviceId>(deviceId);
+  deviceRef.current = deviceId;
   const contextRef = useRef<AudioContext | null>(null);
   const masterRef = useRef<GainNode | null>(null);
+  const chainRef = useRef<DeviceChain | null>(null);
   const frameRef = useRef<number | null>(null);
   const playingRef = useRef(false);
   const startTimeRef = useRef(0);
@@ -194,8 +203,11 @@ export function useStudioPlayback(song: StudioSong | null): StudioPlayback {
     if (!masterRef.current) {
       const master = context.createGain();
       master.gain.value = 0.7;
-      master.connect(context.destination);
+      const chain = createDeviceChain(context, deviceRef.current);
+      master.connect(chain.input);
+      chain.output.connect(context.destination);
       masterRef.current = master;
+      chainRef.current = chain;
     }
     const master = masterRef.current;
     master.gain.setValueAtTime(0.7, context.currentTime);
@@ -207,10 +219,16 @@ export function useStudioPlayback(song: StudioSong | null): StudioPlayback {
     frameRef.current = requestAnimationFrame(tick);
   }, [stop, supported, tick]);
 
+  useEffect(() => {
+    chainRef.current?.setDevice(deviceId);
+  }, [deviceId]);
+
   useEffect(
     () => () => {
       playingRef.current = false;
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      chainRef.current?.dispose();
+      chainRef.current = null;
       const closing = contextRef.current?.close?.();
       if (closing) closing.catch(() => undefined);
       contextRef.current = null;

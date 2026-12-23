@@ -150,7 +150,16 @@ export function clampCopilotContext(raw: unknown): CoPilotContext {
     typeof record.seed === 'number' && Number.isFinite(record.seed)
       ? Math.abs(Math.round(record.seed)) % 2_147_483_647
       : 0;
-  return { scaleId, rootMidi, chordPcs, bpm, progression, seed };
+  const audience =
+    typeof record.audience === 'string' &&
+    ['songwriter', 'indian_classical', 'producer', 'student'].includes(record.audience)
+      ? record.audience
+      : undefined;
+  const localHour =
+    typeof record.localHour === 'number' && Number.isFinite(record.localHour)
+      ? Math.round(clamp(record.localHour, 0, 23))
+      : undefined;
+  return { scaleId, rootMidi, chordPcs, bpm, progression, seed, audience, localHour };
 }
 
 export interface ByokKey {
@@ -234,11 +243,17 @@ function systemPrompt(): string {
 }
 
 function userPrompt(prompt: string, context: CoPilotContext): string {
+  const audience = context.audience
+    ? `Audience: ${context.audience.replace(/_/g, ' ')}. Local hour: ${context.localHour ?? 12}.`
+    : '';
   return [
     `Request: ${prompt || 'Suggest a musical next step for this context.'}`,
     `Context JSON: ${JSON.stringify(context)}`,
+    audience,
     'Keep MIDI notes inside the playable range and the tala pattern length equal to matras.',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 interface ProviderReply {

@@ -94,6 +94,10 @@ export interface CoPilotContext {
   bpm: number;
   progression?: number[][];
   seed?: number;
+  /** Active audience mode id, used to prioritise suggestion kinds. */
+  audience?: string;
+  /** Listener's local hour, 0-23, for time-of-day colour. */
+  localHour?: number;
 }
 
 export type CoPilotRemoteProvider = 'openrouter' | 'gemini' | 'openai' | 'mistral';
@@ -414,7 +418,15 @@ export function generateCoPilotSuggestions({
   if (/tala|rhythm|teental|jhaptal|rupak|dadra|jhoomra|poly/.test(promptLower)) priority.push('tala-variation');
   if (/patch|timbre|sound|rasa|shanta|veera|bhayanaka|karuna|hasya|raudra/.test(promptLower)) priority.push('patch');
   if (/drone|tanpura|sa.?pa|sa.?ma/.test(promptLower)) priority.push('drone');
-  const order = [...new Set([...priority, ...KINDS])];
+  const audiencePriority: Record<string, CoPilotKind[]> = {
+    songwriter: ['reharmonize', 'graha-bhedam'],
+    indian_classical: ['tala-variation', 'drone'],
+    producer: ['patch', 'reharmonize'],
+    student: ['tala-variation', 'patch'],
+  };
+  const order = [
+    ...new Set([...priority, ...(audiencePriority[context.audience ?? ''] ?? []), ...KINDS]),
+  ];
   return order.map((kind) => suggestions.get(kind)).filter((item): item is CoPilotSuggestion => Boolean(item));
 }
 

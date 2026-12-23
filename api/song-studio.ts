@@ -27,6 +27,11 @@ import {
 } from '../src/lib/songStudio';
 import { getTala, scoreProsody } from '../src/lib/physics/prosodySync';
 import { matchCraftProfile } from '../src/lib/songCraft';
+import {
+  AUDIENCE_MODES,
+  AudienceMode,
+  audiencePromptContext,
+} from '../src/lib/studio/audienceProfiles';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -216,7 +221,22 @@ export function clampSongContext(raw: unknown): StudioContext {
     typeof record.seed === 'number' && Number.isFinite(record.seed)
       ? Math.abs(Math.round(record.seed)) % 2_147_483_647
       : 0;
-  return { scaleId, rootMidi, bpm, seed };
+  const audience =
+    typeof record.audience === 'string' && (AUDIENCE_MODES as string[]).includes(record.audience)
+      ? record.audience
+      : undefined;
+  const localHour =
+    typeof record.localHour === 'number' && Number.isFinite(record.localHour)
+      ? Math.round(clamp(record.localHour, 0, 23))
+      : undefined;
+  return {
+    scaleId,
+    rootMidi,
+    bpm,
+    seed,
+    ...(audience ? { audience } : {}),
+    ...(localHour !== undefined ? { localHour } : {}),
+  };
 }
 
 function systemPrompt(): string {
@@ -248,10 +268,16 @@ function userPrompt(
     motif: profile.motif,
     sections: profile.sections,
   };
+  const audience = (context.audience as AudienceMode | undefined) ?? 'songwriter';
   return [
     `Request: ${prompt || 'A warm monsoon fusion piece'}`,
     `Context JSON: ${JSON.stringify(context)}`,
     `Tala: ${getTala(talaId).name} (${getTala(talaId).matras} matras)`,
+    `Audience direction: ${audiencePromptContext(audience, {
+      localHour: context.localHour,
+      talaId,
+      scaleId: context.scaleId,
+    })}`,
     `Reference shape JSON: ${JSON.stringify(reference)}`,
     'Keep the same emotional arc as the reference but write an original title and lyric lines.',
   ].join('\n');
@@ -517,7 +543,13 @@ export async function handleSongStudioRequest(
   }
 
   const localStart = now();
-  const song = craftStudioSong({ prompt, context, profile, talaId });
+  const song = craftStudioSong({
+    prompt,
+    context,
+    profile,
+    talaId,
+    audience: context.audience as AudienceMode | undefined,
+  });
   attempts.push({ provider: 'local', ok: true, latencyMs: now() - localStart });
   return {
     status: 200,

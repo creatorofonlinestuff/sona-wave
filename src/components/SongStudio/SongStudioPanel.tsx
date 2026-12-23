@@ -32,6 +32,20 @@ import {
 } from '../../lib/songStudioClient';
 import { getTala, scoreProsody } from '../../lib/physics/prosodySync';
 import { renderStudioWav, studioExportName, studioSongToMidi } from '../../lib/songStudioExport';
+import { AudienceMode, audienceFeedback } from '../../lib/studio/audienceProfiles';
+import { AudienceSwitcher } from '../studio/AudienceSwitcher';
+import { DevicePreview } from '../studio/DevicePreview';
+import { ReferenceLibrary } from '../studio/ReferenceLibrary';
+import { DeviceId, diagnoseDevice, shineFix } from '../../lib/physics/devicePerception';
+import {
+  CorpusRecord,
+  corpusInsights,
+  corpusRecordToStudioSong,
+  importOpenMusicJson,
+  matchCorpus,
+  sampleCorpusRecords,
+  songFeatures,
+} from '../../lib/corpus/openMusicCorpus';
 import { ArcRibbon } from './ArcRibbon';
 import { StudioTrackGrid } from './StudioTrackGrid';
 import { useStudioPlayback } from './useStudioPlayback';
@@ -57,7 +71,17 @@ function initialSong(): StudioSong | null {
  * current take against a suggested lift while it plays, and take the result
  * out as a MIDI file or a rendered WAV.
  */
-export function SongStudioPanel({ className }: { className?: string }) {
+export function SongStudioPanel({
+  className,
+  audience = 'songwriter',
+  onAudienceChange = () => undefined,
+  localHour,
+}: {
+  className?: string;
+  audience?: AudienceMode;
+  onAudienceChange?: (mode: AudienceMode) => void;
+  localHour?: number;
+}) {
   const [prompt, setPrompt] = useState('Monsoon Yaman fusion with sitar and bansuri');
   const [talaId, setTalaId] = useState('teentaal');
   const [song, setSong] = useState<StudioSong | null>(initialSong);
@@ -74,6 +98,11 @@ export function SongStudioPanel({ className }: { className?: string }) {
   const [exporting, setExporting] = useState<'midi' | 'wav' | null>(null);
   const [progress, setProgress] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [deviceId, setDeviceId] = useState<DeviceId>('phone');
+  const [importedRecords, setImportedRecords] = useState<CorpusRecord[]>([]);
+  const [importIssues, setImportIssues] = useState<string[]>([]);
+  const [previewRecord, setPreviewRecord] = useState<CorpusRecord | null>(null);
+  const [shineSummary, setShineSummary] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const lastWrittenHashRef = useRef('');
 
@@ -102,7 +131,26 @@ export function SongStudioPanel({ className }: { className?: string }) {
   }, []);
 
   const audible = variant === 'suggested' && suggestion ? suggestion.song : song;
-  const playback = useStudioPlayback(audible);
+  const previewSong = useMemo(
+    () => (previewRecord ? corpusRecordToStudioSong(previewRecord) : null),
+    [previewRecord],
+  );
+  const playback = useStudioPlayback(previewSong ?? audible, { deviceId });
+
+  useEffect(() => {
+    if (previewRecord && !playback.playing) playback.toggle();
+    // The preview song is set first, then the hook starts it on the next render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewRecord]);
+
+  const togglePlayback = useCallback(() => {
+    if (playback.playing) {
+      playback.stop();
+      setPreviewRecord(null);
+      return;
+    }
+    playback.toggle();
+  }, [playback]);
 
   const masking = useMemo(() => (audible ? studioMasking(audible) : null), [audible]);
   const bars = useMemo(
@@ -120,12 +168,69 @@ export function SongStudioPanel({ className }: { className?: string }) {
   );
   const active = bars[Math.min(activeBar, Math.max(0, bars.length - 1))];
 
+  const referenceRecords = useMemo(() => {
+    const merged = new Map<string, CorpusRecord>();
+    for (const record of [...sampleCorpusRecords(6), ...importedRecords]) merged.set(record.id, record);
+    return [...merged.values()].slice(0, 24);
+  }, [importedRecords]);
+  const songFeaturesValue = useMemo(() => (audible ? songFeatures(audible) : null), [audible]);
+  const corpusMatches = useMemo(
+    () => (songFeaturesValue ? matchCorpus(songFeaturesValue, referenceRecords, 3) : []),
+    [songFeaturesValue, referenceRecords],
+  );
+  const corpusReadout = useMemo(
+    () => (songFeaturesValue ? corpusInsights(songFeaturesValue, corpusMatches) : []),
+    [songFeaturesValue, corpusMatches],
+  );
+  const deviceFindings = useMemo(
+    () => (audible ? diagnoseDevice(audible, deviceId) : []),
+    [audible, deviceId],
+  );
+  const coaching = useMemo(
+    () => (analysis ? audienceFeedback(audience, analysis) : []),
+    [analysis, audience],
+  );
+
+  const importReference = useCallback((raw: string) => {
+    const result = importOpenMusicJson(raw);
+    setImportIssues(result.issues);
+    if (result.records.length > 0) {
+      setImportedRecords((previous) => {
+        const merged = new Map(previous.map((record) => [record.id, record]));
+        for (const record of result.records) merged.set(record.id, record);
+        return [...merged.values()].slice(-24);
+      });
+    }
+  }, []);
+
+  const auditionReference = useCallback(
+    (record: CorpusRecord) => {
+      if (previewRecord?.id === record.id && playback.playing) {
+        playback.stop();
+        setPreviewRecord(null);
+        return;
+      }
+      setPreviewRecord(record);
+    },
+    [previewRecord, playback],
+  );
+
   const writeHash = useCallback((next: StudioSong) => {
     if (typeof window === 'undefined') return;
     const hash = studioHash(window.location.hash, next);
     lastWrittenHashRef.current = `#${hash}`;
     window.location.hash = hash;
   }, []);
+
+  const applyShine = useCallback(() => {
+    if (!audible) return;
+    const fixed = shineFix(audible);
+    setSong(fixed.song);
+    setSuggestion(suggestionFor(fixed.song));
+    setShineSummary(fixed.summary);
+    setVariant('current');
+    writeHash(fixed.song);
+  }, [audible, writeHash]);
 
   const generate = useCallback(
     async (rawPrompt?: string) => {
@@ -138,6 +243,8 @@ export function SongStudioPanel({ className }: { className?: string }) {
         prompt: text,
         talaId,
         context: { seed },
+        audience,
+        localHour,
       });
       if (!mountedRef.current) return;
       setGeneration(result);
@@ -149,7 +256,7 @@ export function SongStudioPanel({ className }: { className?: string }) {
       setBusy(false);
       writeHash(result.song);
     },
-    [prompt, talaId, writeHash],
+    [prompt, talaId, writeHash, audience, localHour],
   );
 
   const applyNudge = () => {
@@ -233,6 +340,12 @@ export function SongStudioPanel({ className }: { className?: string }) {
         </Badge>
       </div>
 
+      <AudienceSwitcher
+        mode={audience}
+        onChange={onAudienceChange}
+        localHour={localHour}
+      />
+
       <form
         className="vibe-form"
         onSubmit={(event) => {
@@ -315,9 +428,17 @@ export function SongStudioPanel({ className }: { className?: string }) {
             <Button
               size="sm"
               variant="soft"
-              onClick={playback.toggle}
+              onClick={togglePlayback}
               disabled={!playback.supported}
-              aria-label={playback.playing ? 'Stop playback' : 'Play the song'}
+              aria-label={
+                previewRecord
+                  ? playback.playing
+                    ? 'Stop the reference'
+                    : 'Play the reference'
+                  : playback.playing
+                    ? 'Stop playback'
+                    : 'Play the song'
+              }
             >
               {playback.playing ? <Square size={12} /> : <Play size={12} />}
               {playback.playing ? 'Stop' : 'Play'}
@@ -346,6 +467,14 @@ export function SongStudioPanel({ className }: { className?: string }) {
               </Button>
             ) : null}
           </div>
+
+          <DevicePreview
+            device={deviceId}
+            onDeviceChange={setDeviceId}
+            findings={deviceFindings}
+            onShine={applyShine}
+            shineSummary={shineSummary}
+          />
 
           {suggestion ? (
             <p className="hint">
@@ -404,7 +533,7 @@ export function SongStudioPanel({ className }: { className?: string }) {
             <Button size="sm" variant="outline" onClick={() => void exportWav()} disabled={exporting !== null} aria-label="Export WAV audio">
               <Download size={12} /> {exporting === 'wav' ? `Rendering ${Math.round(progress * 100)}%` : 'WAV audio'}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => void copyLink()} aria-label="Copy a link to this song">
+            <Button size="sm" variant="ghost" onClick={() => void copyLink()}>
               <Link2 size={12} /> {copied ? 'Link copied' : 'Copy link'}
             </Button>
           </div>
@@ -446,6 +575,13 @@ export function SongStudioPanel({ className }: { className?: string }) {
                   {generation ? `${Math.max(1, Math.round(generation.latencyMs))} ms` : 'ready'}
                 </Badge>
               </div>
+              {coaching.length > 0 ? (
+                <ul className="audience-coaching">
+                  {coaching.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
             </CardContent>
           </Card>
         </div>
@@ -455,6 +591,16 @@ export function SongStudioPanel({ className }: { className?: string }) {
           can lift in one click.
         </p>
       )}
+
+      <ReferenceLibrary
+        records={referenceRecords}
+        matches={corpusMatches}
+        insights={corpusReadout}
+        onAudition={auditionReference}
+        onImport={importReference}
+        importIssues={importIssues}
+        playingId={previewRecord?.id ?? null}
+      />
     </section>
   );
 }

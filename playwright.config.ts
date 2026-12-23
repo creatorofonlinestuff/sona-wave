@@ -35,5 +35,14 @@ export default defineConfig({
         hasTouch: true,
       },
     },
+    {
+      name: 'mobile-360x800',
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'msedge',
+        viewport: { width: 360, height: 800 },
+        hasTouch: true,
+      },
+    },
   ],
 });

@@ -16,6 +16,7 @@ export function GuitarPanel({
   rootMidi,
   tuningConfig,
   scaleIntervals,
+  toneRoles,
   onVoicingChange,
   onStrum,
 }: {
@@ -24,6 +25,7 @@ export function GuitarPanel({
   rootMidi: number;
   tuningConfig: TuningConfig;
   scaleIntervals?: number[];
+  toneRoles?: Map<number, 'vadi' | 'samvadi'>;
   onVoicingChange?: (notes: number[]) => void;
   onStrum: (
     notes: Array<{ midi: number; cents: number }>,
@@ -235,6 +237,7 @@ export function GuitarPanel({
                   const inScale = scaleIntervals
                     ? scaleIntervals.some((interval) => ((rootPc + interval) % 12) === pc)
                     : true;
+                  const role = toneRoles?.get(pc);
                   return (
                     <button
                       key={fret}
@@ -245,6 +248,7 @@ export function GuitarPanel({
                         inChord ? 'is-chord-tone' : '',
                         isRoot ? 'is-root' : '',
                         inScale ? 'is-in-scale' : '',
+                        role ? `is-${role}` : '',
                         fret === 0 ? 'is-open' : '',
                         MARKERS.has(fret) ? 'is-marker' : '',
                         DOUBLE_MARKERS.has(fret) ? 'is-double-marker' : '',

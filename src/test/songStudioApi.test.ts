@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   FetchResponseLike,
+  clampSongContext,
   handleSongStudioRequest,
   resetSongStudioCircuit,
   scrubSongSecrets,
@@ -130,5 +131,45 @@ describe('song studio provider cascade', () => {
   it('rejects a non-object body', async () => {
     const result = await handleSongStudioRequest(null, { env: allKeys, now: clock() });
     expect(result.status).toBe(400);
+  });
+
+  it('clamps audience mode and local hour into the context', () => {
+    expect(clampSongContext({ audience: 'indian_classical', localHour: 19.6 })).toMatchObject({
+      audience: 'indian_classical',
+      localHour: 20,
+    });
+    const hostile = clampSongContext({ audience: 'not-a-mode', localHour: -5 });
+    expect(hostile.audience).toBeUndefined();
+    expect(hostile.localHour).toBe(0);
+    expect(clampSongContext({ localHour: 99 }).localHour).toBe(23);
+  });
+
+  it('adapts the local take and the provider direction to the audience', async () => {
+    const local = await handleSongStudioRequest(
+      { prompt: 'dawn devotional raga', context: { audience: 'indian_classical', localHour: 6 } },
+      { env: {}, now: clock() },
+    );
+    if (!('song' in local.body)) throw new Error('expected a song envelope');
+    expect(local.body.provider).toBe('local');
+    expect(local.body.song.tracks.some((track) => track.voice === 'tanpura')).toBe(true);
+
+    let captured = '';
+    await handleSongStudioRequest(
+      { prompt: 'evening raga', talaId: 'rupak', context: { audience: 'indian_classical', localHour: 19 } },
+      {
+        env: { GEMINI_API_KEY: 'test-gemini-key' },
+        now: clock(),
+        fetchImpl: async (_url, init) => {
+          captured = init.body;
+          return geminiOk();
+        },
+      },
+    );
+    const body = JSON.parse(captured) as { contents: Array<{ parts: Array<{ text: string }> }> };
+    const text = body.contents[0].parts[0].text;
+    expect(text).toContain('Audience direction');
+    expect(text).toContain('Indian Classical');
+    expect(text).toContain('Rupak');
+    expect(text).toContain('Evening');
   });
 });

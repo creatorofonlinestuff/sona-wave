@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:ui": "playwright test",
+    "test:e2e": "playwright test",
     "visual": "node scripts/visual-audit.mjs",
     "preview": "vite preview"
   },
@@ -40,6 +41,7 @@
     "tonal": "^6.20.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",

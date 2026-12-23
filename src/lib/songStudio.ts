@@ -70,6 +70,10 @@ export interface StudioContext {
   rootMidi?: number;
   bpm?: number;
   seed?: number;
+  /** Active audience mode id, used to reshape the take. */
+  audience?: string;
+  /** Listener's local hour, 0-23, for time-of-day colour. */
+  localHour?: number;
 }
 
 const VOICES: StudioVoice[] = ['bansuri', 'sitar', 'piano', 'bass', 'percussion', 'tanpura'];

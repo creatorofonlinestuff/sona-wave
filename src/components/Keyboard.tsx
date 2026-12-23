@@ -55,6 +55,7 @@ export function Keyboard({
   centsDeviations,
   showSwara,
   degreeLabels,
+  toneRoles,
   onNoteOn,
   onNoteOff,
   enabled = true,
@@ -65,6 +66,7 @@ export function Keyboard({
   centsDeviations?: Map<number, number>;
   showSwara?: boolean;
   degreeLabels?: Map<number, string>;
+  toneRoles?: Map<number, 'vadi' | 'samvadi'>;
   onNoteOn: (midi: number, velocity?: number) => void;
   onNoteOff: (midi: number) => void;
   enabled?: boolean;
@@ -143,12 +145,13 @@ export function Keyboard({
   return (
     <div className="keyboard-wrap">
       <div className="keyboard" role="group" aria-label="Two octave playable keyboard">
-        {whites.map((midi) => (
+        {whites.map((midi) => {
+          const role = toneRoles?.get(midi % 12);
+          return (
           <button
             key={midi}
             type="button"
-            className={`white-key${activeNotes.has(midi) ? ' is-active' : ''}${chordTones?.has(midi) ? ' is-chord-tone' : ''}`}
-            aria-label={`Play ${noteLabel(midi)}`}
+            className={`white-key${activeNotes.has(midi) ? ' is-active' : ''}${chordTones?.has(midi) ? ' is-chord-tone' : ''}${role ? ` is-${role}` : ''}`}
             title={noteLabel(midi)}
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -158,22 +161,26 @@ export function Keyboard({
             onPointerLeave={() => onNoteOff(midi)}
             onPointerCancel={() => onNoteOff(midi)}
           >
+            <span className="sr-only">Play </span>
             <span className="key-note">{noteLabel(midi)}</span>
             {showSwara ? <span className="key-swara">{swaraLabels?.get(midi)}</span> : null}
             {degreeLabels?.get(midi) ? <span className="key-degree">{degreeLabels.get(midi)}</span> : null}
+            {role ? <span className="key-role">{role === 'vadi' ? 'Va' : 'Saṃ'}</span> : null}
             <span className="key-shortcut">{keyLabelFor(midi)}</span>
             {chordTones?.has(midi) && Math.abs(centsDeviations?.get(midi) ?? 0) >= 1 ? (
               <span className="key-cents">{centsLabel(centsDeviations?.get(midi) ?? 0)}</span>
             ) : null}
           </button>
-        ))}
-        {blacks.map(({ midi, left }) => (
+          );
+        })}
+        {blacks.map(({ midi, left }) => {
+          const role = toneRoles?.get(midi % 12);
+          return (
           <button
             key={midi}
             type="button"
-            className={`black-key${activeNotes.has(midi) ? ' is-active' : ''}${chordTones?.has(midi) ? ' is-chord-tone' : ''}`}
+            className={`black-key${activeNotes.has(midi) ? ' is-active' : ''}${chordTones?.has(midi) ? ' is-chord-tone' : ''}${role ? ` is-${role}` : ''}`}
             style={{ left: `${left}%` }}
-            aria-label={`Play ${noteLabel(midi)}`}
             title={noteLabel(midi)}
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -183,15 +190,18 @@ export function Keyboard({
             onPointerLeave={() => onNoteOff(midi)}
             onPointerCancel={() => onNoteOff(midi)}
           >
+            <span className="sr-only">Play </span>
             <span className="key-note">{NOTE_LABELS[midi % 12]}</span>
             {showSwara ? <span className="key-swara">{swaraLabels?.get(midi)}</span> : null}
             {degreeLabels?.get(midi) ? <span className="key-degree">{degreeLabels.get(midi)}</span> : null}
+            {role ? <span className="key-role">{role === 'vadi' ? 'Va' : 'Saṃ'}</span> : null}
             <span className="key-shortcut">{keyLabelFor(midi)}</span>
             {chordTones?.has(midi) && Math.abs(centsDeviations?.get(midi) ?? 0) >= 1 ? (
               <span className="key-cents">{centsLabel(centsDeviations?.get(midi) ?? 0)}</span>
             ) : null}
           </button>
-        ))}
+          );
+        })}
       </div>
       <div className="keyboard-hint">
         <span>C4 – B5 · polyphonic · vel {lastVelocity}</span>

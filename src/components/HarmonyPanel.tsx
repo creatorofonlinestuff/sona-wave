@@ -135,12 +135,11 @@ export function HarmonyPanel({
 
       <div className="divider" />
 
-      <div className="chord-strip" role="list" aria-label="Chord progression">
+      <div className="chord-strip" role="group" aria-label="Chord progression">
         {progression.map((chord, index) => (
           <button
             key={`${chord.name}-${index}`}
             type="button"
-            role="listitem"
             className={`chord-chip${index === selectedIndex ? ' is-selected' : ''}`}
             aria-pressed={index === selectedIndex}
             onClick={() => onSelectChord(index)}

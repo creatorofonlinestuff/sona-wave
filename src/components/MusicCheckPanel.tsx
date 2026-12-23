@@ -26,6 +26,10 @@ import {
 import { StudioCheck, runStudioChecks } from '../lib/itCheck';
 import { Badge, Popover, PopoverContent, PopoverTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from './kit';
 import { Readout } from './ui';
+import { AudienceMode, audienceProfile, praharForHour } from '../lib/studio/audienceProfiles';
+import { AudienceSwitcher } from './studio/AudienceSwitcher';
+import { corpusInsights, matchCorpus, songFeatures } from '../lib/corpus/openMusicCorpus';
+import type { StudioSong, StudioTrack } from '../lib/songStudio';
 
 type Tab = 'music' | 'studio';
 
@@ -61,6 +65,9 @@ export function MusicCheckPanel({
   paletteCount,
   onRepair,
   onChecked,
+  audience,
+  onAudienceChange,
+  localHour,
 }: {
   className?: string;
   arrangement: Arrangement;
@@ -76,6 +83,9 @@ export function MusicCheckPanel({
   paletteCount: number;
   onRepair: () => void;
   onChecked?: () => void;
+  audience: AudienceMode;
+  onAudienceChange: (mode: AudienceMode) => void;
+  localHour?: number;
 }) {
   const [tab, setTab] = useState<Tab>('music');
   const [mix, setMix] = useState<MixStats>(() => emptyMixStats());
@@ -161,6 +171,86 @@ export function MusicCheckPanel({
     return counts;
   }, [issues]);
 
+  const prahar = praharForHour(localHour ?? new Date().getHours());
+
+  const referenceComparison = useMemo(() => {
+    const sections =
+      arrangement.progression.length > 0
+        ? arrangement.progression.slice(0, 12).map((chord, index) => ({
+            name: `Phrase ${index + 1}`,
+            bars: 2,
+            amplitude: Math.min(1, 0.35 + (chord.tension ?? 0.3) * 0.5),
+            tension: Math.min(1, chord.tension ?? 0.4),
+            density: Math.min(
+              1,
+              0.3 +
+                arrangement.chords.filter((note) => note.step >= index * 8 && note.step < (index + 1) * 8)
+                  .length /
+                  12,
+            ),
+            hook: index === 0 ? 0.3 : 0.4,
+          }))
+        : [{ name: 'Verse', bars: 4, amplitude: 0.45, tension: 0.4, density: 0.4, hook: 0.3 }];
+    const tracks: StudioTrack[] = ([
+      {
+        id: 'lead',
+        voice: 'bansuri',
+        gainDb: 0,
+        notes: arrangement.melody.slice(0, 128).map((note) => ({
+          step: note.step,
+          midi: note.midi,
+          length: note.length,
+          velocity: note.velocity / 127,
+        })),
+      },
+      {
+        id: 'keys',
+        voice: 'piano',
+        gainDb: -4,
+        notes: arrangement.chords.slice(0, 128).map((note) => ({
+          step: note.step,
+          midi: note.midi,
+          length: note.length,
+          velocity: note.velocity / 127,
+        })),
+      },
+      {
+        id: 'low',
+        voice: 'bass',
+        gainDb: -6,
+        notes: arrangement.bass.slice(0, 128).map((note) => ({
+          step: note.step,
+          midi: note.midi,
+          length: note.length,
+          velocity: note.velocity / 127,
+        })),
+      },
+      {
+        id: 'tabla',
+        voice: 'percussion',
+        gainDb: -8,
+        notes: arrangement.drums.tabla.flatMap((velocity, step) =>
+          velocity > 0 ? [{ step, midi: 36, length: 1, velocity }] : [],
+        ),
+      },
+    ] satisfies StudioTrack[]).filter((track) => track.notes.length > 0);
+    const song: StudioSong = {
+      schema: 'sonawave.song.v1',
+      title: arrangement.title,
+      prompt: '',
+      bpm: arrangement.bpm,
+      scaleId,
+      rootMidi,
+      seed: arrangement.progression.length + 1,
+      sections,
+      tracks,
+      lyrics: [],
+    };
+    const features = songFeatures(song);
+    const matches = matchCorpus(features);
+    return { features, matches, insights: corpusInsights(features, matches) };
+  }, [arrangement, scaleId, rootMidi]);
+
   const runChecks = useCallback(() => {
     const midiSupported =
       typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator;
@@ -227,6 +317,12 @@ export function MusicCheckPanel({
         </div>
 
         <TabsContent value="music">
+          <AudienceSwitcher
+            mode={audience}
+            onChange={onAudienceChange}
+            localHour={localHour}
+            compact
+          />
           <div className="diag-summary" aria-label="Diagnostic summary">
             <Badge variant="ok">
               <CircleCheck /> {issueSummary.pass} pass
@@ -256,6 +352,26 @@ export function MusicCheckPanel({
             />
             <Readout label="Crest" value={mix.crestFactor.toFixed(1)} unit="dB" />
             <Readout label="Low bands" value={Math.round((mix.bands.sub + mix.bands.low) * 100)} unit="%" />
+          </div>
+
+          <div className="reference-compare" aria-live="polite">
+            <div className="reference-compare-head">
+              <strong>Compared against open references</strong>
+              {referenceComparison.matches[0] ? (
+                <Badge variant="outline">{referenceComparison.matches[0].record.tradition}</Badge>
+              ) : null}
+            </div>
+            <ul>
+              {referenceComparison.insights.map((insight) => (
+                <li key={insight}>{insight}</li>
+              ))}
+            </ul>
+            <p className="hint">
+              {audienceProfile(audience).feedbackHint}
+              {audience === 'indian_classical'
+                ? ` ${prahar.name}: ${prahar.hint} Try ${prahar.ragaHint}.`
+                : ''}
+            </p>
           </div>
 
           <div className="diag-list">

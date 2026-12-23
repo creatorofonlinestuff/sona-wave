@@ -272,4 +272,33 @@ describe('/api/copilot multi-provider failover', () => {
     expect(result.status).toBe(400);
     expect(result.body).toMatchObject({ schema: 'sonawave.copilot.v1' });
   });
+
+  it('clamps audience and local hour context', () => {
+    expect(clampCopilotContext({ audience: 'producer', localHour: 25 })).toMatchObject({
+      audience: 'producer',
+      localHour: 23,
+    });
+    const hostile = clampCopilotContext({ audience: 'nope', localHour: -2 });
+    expect(hostile.audience).toBeUndefined();
+    expect(hostile.localHour).toBe(0);
+  });
+
+  it('prioritises suggestion kinds for the active audience', async () => {
+    const classical = envelopeBody(
+      await handleCopilotRequest(
+        { prompt: 'evening raga', context: { ...context, audience: 'indian_classical', localHour: 19 } },
+        { env: {} },
+      ),
+    );
+    expect(classical.provider).toBe('local');
+    expect(classical.suggestions[0].kind).toBe('tala-variation');
+
+    const producer = envelopeBody(
+      await handleCopilotRequest(
+        { prompt: 'warm mix', context: { ...context, audience: 'producer' } },
+        { env: {} },
+      ),
+    );
+    expect(producer.suggestions[0].kind).toBe('patch');
+  });
 });

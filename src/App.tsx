@@ -119,6 +119,7 @@ import type { NoteEvent } from './lib/musicMath/liveMusicCheck';
 import { degreeLabelForPc } from './lib/musicMath/pitchAlgebra';
 import { arrangementToMusicXml, songToMusicXml } from './lib/musicxml';
 import type { CoPilotNote, CoPilotPatch } from './lib/aiCoPilot';
+import { AudienceMode, ragaAnchorPcs } from './lib/studio/audienceProfiles';
 
 const INITIAL_VIBE = '1995 Biddu / Alisha Chinai breezy synth-pop hook';
 const INITIAL_ARRANGEMENT = generateArrangement(INITIAL_VIBE, 1);
@@ -202,6 +203,8 @@ export default function App() {
   }));
   const [theme, setTheme] = useState<Theme>(restored.ui.theme);
   const [mode, setMode] = useState<StudioMode>(restored.ui.mode);
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>('songwriter');
+  const localHour = useMemo(() => new Date().getHours(), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteStudioOpen, setPaletteStudioOpen] = useState(false);
   const [activePalette, setActivePalette] = useState<StudioPalette | null>(() => {
@@ -514,6 +517,15 @@ export default function App() {
     for (let midi = 60; midi <= 83; midi++) labels.set(midi, degreeLabelForPc(midi - rootMidi));
     return labels;
   }, [rootMidi]);
+
+  const audienceToneRoles = useMemo(() => {
+    if (audienceMode !== 'indian_classical') return undefined;
+    const anchors = ragaAnchorPcs(scaleId);
+    return new Map<number, 'vadi' | 'samvadi'>([
+      [anchors.vadi, 'vadi'],
+      [anchors.samvadi, 'samvadi'],
+    ]);
+  }, [audienceMode, scaleId]);
 
   const centsDeviations = useMemo(() => {
     const deviations = new Map<number, number>();
@@ -1613,6 +1625,7 @@ export default function App() {
             centsDeviations={centsDeviations}
             showSwara={tuning === 'just' || getScale(scaleId).tradition === 'indian'}
             degreeLabels={degreeLabels}
+            toneRoles={audienceToneRoles}
             idleRatio={idleRatio}
             tempo={arrangement.bpm}
             onNoteOn={noteOn}
@@ -1642,6 +1655,7 @@ export default function App() {
               rootMidi={rootMidi}
               tuningConfig={tuningConfig}
               scaleIntervals={getScale(scaleId).intervals}
+              toneRoles={audienceToneRoles}
               onVoicingChange={setGuitarVoicing}
               onStrum={(notes, direction, velocity) => void strumGuitar(notes, direction, velocity)}
             />
@@ -1698,6 +1712,9 @@ export default function App() {
               onApplyPatch={applyCoPilotPatch}
               onApplyDrone={(drone) => void applyCoPilotDrone(drone)}
               onApplyPalette={applyPalette}
+              audience={audienceMode}
+              onAudienceChange={setAudienceMode}
+              localHour={localHour}
             />
           ) : null}
 
@@ -1731,6 +1748,9 @@ export default function App() {
               paletteCount={CURATED_PALETTES.length}
               onRepair={() => void repairStudio()}
               onChecked={() => chime()}
+              audience={audienceMode}
+              onAudienceChange={setAudienceMode}
+              localHour={localHour}
             />
           ) : null}
 
@@ -1792,7 +1812,14 @@ export default function App() {
 
           {mode === 'producer' ? <SongCreatorPanel className="span-12" /> : null}
 
-          {mode === 'producer' ? <SongStudioPanel className="span-12" /> : null}
+          {mode === 'producer' ? (
+            <SongStudioPanel
+              className="span-12"
+              audience={audienceMode}
+              onAudienceChange={setAudienceMode}
+              localHour={localHour}
+            />
+          ) : null}
 
           {mode === 'producer' ? <ScenarioStudioPanel className="span-12" /> : null}
 

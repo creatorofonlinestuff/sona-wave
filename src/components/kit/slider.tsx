@@ -11,6 +11,8 @@ export function Slider({
   label?: ReactNode;
   valueLabel?: ReactNode;
 }) {
+  const { 'aria-label': ariaLabel, ...rootProps } = props;
+  const thumbLabel = ariaLabel ?? (typeof label === 'string' ? label : 'Adjust value');
   return (
     <div className="sw-slider-row">
       {label || valueLabel ? (
@@ -19,11 +21,11 @@ export function Slider({
           {valueLabel !== undefined ? <span className="sw-slider-val">{valueLabel}</span> : null}
         </div>
       ) : null}
-      <SliderPrimitive.Root className={cn('sw-slider-root', className)} {...props}>
+      <SliderPrimitive.Root className={cn('sw-slider-root', className)} {...rootProps}>
         <SliderPrimitive.Track className="sw-slider-track">
           <SliderPrimitive.Range className="sw-slider-range" />
         </SliderPrimitive.Track>
-        <SliderPrimitive.Thumb className="sw-slider-thumb" />
+        <SliderPrimitive.Thumb className="sw-slider-thumb" aria-label={thumbLabel} />
       </SliderPrimitive.Root>
     </div>
   );

@@ -23,6 +23,12 @@ import { vibeBundleFromPrompt } from '../../lib/theme/vibeBundle';
 import type { StudioPalette } from '../../lib/palette';
 import type { TrackNote } from '../../lib/producer';
 import { swaraForPc } from '../../lib/tuning';
+import {
+  AudienceMode,
+  praharForHour,
+  ragaAnchorPcs,
+} from '../../lib/studio/audienceProfiles';
+import { AudienceSwitcher } from './AudienceSwitcher';
 import { Badge } from '../kit';
 
 const PROMPT_CHIPS = ['Graha bhedam', 'Reharmonize', 'Bhairav dawn', 'Veera rasa', 'Jhaptal'];
@@ -59,6 +65,9 @@ export function CoPilotPanel({
   onApplyPatch,
   onApplyDrone,
   onApplyPalette,
+  audience,
+  onAudienceChange,
+  localHour,
 }: {
   className?: string;
   scaleId: string;
@@ -73,10 +82,13 @@ export function CoPilotPanel({
   onApplyPatch: (patch: CoPilotPatch) => void;
   onApplyDrone: (drone: { mode: 'sa-pa' | 'sa-ma'; levelDb: number }) => void;
   onApplyPalette: (palette: StudioPalette) => void;
+  audience: AudienceMode;
+  onAudienceChange: (mode: AudienceMode) => void;
+  localHour?: number;
 }) {
   const context: CoPilotContext = useMemo(
-    () => ({ scaleId, rootMidi, chordPcs, bpm, seed }),
-    [scaleId, rootMidi, chordPcs, bpm, seed],
+    () => ({ scaleId, rootMidi, chordPcs, bpm, seed, audience, localHour }),
+    [scaleId, rootMidi, chordPcs, bpm, seed, audience, localHour],
   );
   const [prompt, setPrompt] = useState('Evening raga with a bright tala');
   const [suggestions, setSuggestions] = useState<CoPilotSuggestion[]>(() =>
@@ -92,6 +104,9 @@ export function CoPilotPanel({
   const [byokKey, setByokKey] = useState('');
   const [byokSaved, setByokSaved] = useState<ByokCredential | null>(null);
   const [byokStatus, setByokStatus] = useState<string | null>(null);
+  const anchors = useMemo(() => ragaAnchorPcs(scaleId), [scaleId]);
+  const showAnchors = audience === 'indian_classical';
+  const prahar = praharForHour(localHour ?? new Date().getHours());
 
   useEffect(() => {
     const saved = readByok(typeof window !== 'undefined' ? window.sessionStorage : null);
@@ -209,6 +224,18 @@ export function CoPilotPanel({
         {error ? <span className="hint">Provider unavailable · {error}</span> : null}
       </div>
 
+      <AudienceSwitcher
+        mode={audience}
+        onChange={onAudienceChange}
+        localHour={localHour}
+        compact
+      />
+      {audience === 'indian_classical' ? (
+        <p className="hint copilot-prahar">
+          {prahar.name}: {prahar.hint} Try {prahar.ragaHint}.
+        </p>
+      ) : null}
+
       <details className="byok-drawer">
         <summary>
           <KeyRound size={12} />
@@ -283,12 +310,25 @@ export function CoPilotPanel({
             </div>
 
             <div className="copilot-notes" aria-label="Playable notes">
-              {suggestion.notes.slice(0, 8).map((note, index) => (
-                <span className="copilot-note" key={`${note.step}-${note.midi}-${index}`}>
-                  <b>{swaraForPc(note.midi - rootMidi)}</b>
-                  <small>{note.midi}</small>
-                </span>
-              ))}
+              {suggestion.notes.slice(0, 8).map((note, index) => {
+                const pc = (((note.midi - rootMidi) % 12) + 12) % 12;
+                const role =
+                  showAnchors && pc === anchors.vadi
+                    ? 'vadi'
+                    : showAnchors && pc === anchors.samvadi
+                      ? 'samvadi'
+                      : '';
+                return (
+                  <span
+                    className={`copilot-note${role ? ` is-${role}` : ''}`}
+                    key={`${note.step}-${note.midi}-${index}`}
+                  >
+                    <b>{swaraForPc(note.midi - rootMidi)}</b>
+                    {role ? <em>{role === 'vadi' ? 'Va' : 'Saṃ'}</em> : null}
+                    <small>{note.midi}</small>
+                  </span>
+                );
+              })}
               {suggestion.notes.length > 8 ? (
                 <span className="copilot-note copilot-note--more">+{suggestion.notes.length - 8}</span>
               ) : null}

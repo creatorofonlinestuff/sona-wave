@@ -282,7 +282,7 @@ export function LiveSwaraLens({
           <strong>{reading ? `${reading.shrutiIndex + 1} · ${reading.shrutiLabel}` : '–'}</strong>
         </div>
         <div>
-          <span>Centroid</span>
+          <span>Brightness</span>
           <strong>{frame ? `${Math.round(frame.centroidHz)} Hz` : '–'}</strong>
         </div>
         <div>

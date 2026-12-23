@@ -29,6 +29,7 @@ export function SynthPanel({
   centsDeviations,
   showSwara,
   degreeLabels,
+  toneRoles,
   idleRatio,
   tempo,
   onNoteOn,
@@ -52,6 +53,7 @@ export function SynthPanel({
   centsDeviations?: Map<number, number>;
   showSwara?: boolean;
   degreeLabels?: Map<number, string>;
+  toneRoles?: Map<number, 'vadi' | 'samvadi'>;
   idleRatio?: number;
   tempo?: number;
   onNoteOn: (midi: number, velocity?: number) => void;
@@ -189,6 +191,7 @@ export function SynthPanel({
         centsDeviations={centsDeviations}
         showSwara={showSwara}
         degreeLabels={degreeLabels}
+        toneRoles={toneRoles}
         onNoteOn={onNoteOn}
         onNoteOff={onNoteOff}
         enabled={keyboardEnabled ?? true}

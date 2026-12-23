@@ -74,7 +74,7 @@ describe('adaptive studio UI', () => {
     expect(screen.getByRole('spinbutton', { name: 'Tempo in BPM' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ambient tanpura bed' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open palette studio' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open command palette' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open command palette/ })).toBeInTheDocument();
   });
 
   it('opens the instruments workspace with guitar, percussion and discovery', () => {
